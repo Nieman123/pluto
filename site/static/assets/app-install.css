@@ -6,10 +6,10 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 20px;
   align-items: center;
-  background: linear-gradient(110deg, #261928, #19141f 70%);
+  background: var(--surface);
   color: var(--text);
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-card, 14px);
 }
 .app-install-icon { border-radius: 18px; background: #100d14; padding: 8px; }
 .app-install-copy h2 { font-size: clamp(1.45rem, 3vw, 2rem); margin-bottom: 7px; }

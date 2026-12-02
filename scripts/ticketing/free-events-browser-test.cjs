@@ -60,7 +60,7 @@ async function field(page, path, value) {
     const guestContext = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
     const guest = await guestContext.newPage(); active = guest; let stripeRequests = 0;
     guest.on('request', request => { if (request.url().includes('stripe.com')) stripeRequests++; });
-    await guest.goto(`${base}/events/${slug}`); await guest.getByRole('heading', { name: 'Just show up.', exact: true }).waitFor();
+    await guest.goto(`${base}/events/${slug}`); await guest.getByRole('heading', { name: 'Just show up', exact: true }).waitFor();
     assert.equal(await guest.locator('#native-checkout-form, #native-checkout-config, #stripe-checkout').count(), 0);
     assert.equal(await guest.getByRole('textbox').count(), 0);
     assert.ok((await guest.locator('body').innerText()).includes('123 Preview Party Street'));

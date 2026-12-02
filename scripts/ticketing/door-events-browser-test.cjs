@@ -56,11 +56,11 @@ async function surface(page, name) {
     guest.on('request', request => { if (request.url().includes('stripe.com')) stripeRequests++; });
     for (const width of [390, 1280]) {
       await guest.setViewportSize({ width, height: 844 }); await guest.goto(`${base}/events/${slug}`);
-      await guest.getByRole('heading', { name: '$5 entry.', exact: true }).waitFor();
+      await guest.getByRole('heading', { name: '$5 entry', exact: true }).waitFor();
       assert.equal((await guest.locator('#event-info').innerText()).match(/pay at the door/gi)?.length, 1, 'the admission card labels door payment once');
       assert.equal(await guest.locator('#native-checkout-form, #native-checkout-config, #stripe-checkout').count(), 0);
       assert.match(await guest.locator('#event-info').innerText(), /Admission handled by the venue\.\nCash only\./);
-      assert.doesNotMatch(await guest.locator('main').innerText(), /FREE ENTRY|Free entry|BUY TICKETS/);
+      assert.doesNotMatch(await guest.locator('main').innerText(), /free entry|buy tickets/i);
       const schema = JSON.parse(await guest.locator('script[type="application/ld+json"]').textContent());
       assert.equal(schema.isAccessibleForFree, false); assert.equal(schema.offers, undefined);
       await surface(guest, `door-event-${width}`);
@@ -75,7 +75,7 @@ async function surface(page, name) {
     await field(admin, 'doorPrice', '7.50'); await field(admin, 'admissionNotes', 'Pay the venue on arrival.');
     await admin.getByRole('button', { name: 'Save event settings', exact: true }).first().click();
     await admin.locator('#ticketing-message').filter({ hasText: 'public page is updated' }).waitFor();
-    await guest.goto(`${base}/events/${slug}`); await guest.getByRole('heading', { name: '$7.50 entry.', exact: true }).waitFor();
+    await guest.goto(`${base}/events/${slug}`); await guest.getByRole('heading', { name: '$7.50 entry', exact: true }).waitFor();
     await admin.reload(); await admin.locator('[data-field=doorPrice]').waitFor();
     assert.equal(await admin.locator('[data-field=doorPrice]').inputValue(), '7.5');
     const feed = await (await guest.request.get(`${base}/tickets/api/public/event-feed`)).json();

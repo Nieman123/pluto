@@ -39,9 +39,9 @@ for (const mode of ['free', 'door']) test(`${mode} events publish without invent
     let html;
     try { const result = await fetch(`${url}/events/${event.slug}`); assert.equal(result.status, 200); html = await result.text(); }
     finally { h.service.event = originalEvent; }
-    assert.match(html, door ? /\$5 entry\./ : /Free entry — no ticket or RSVP required/);
+    assert.match(html, door ? /<h2>\$5 entry<\/h2>/ : /Free entry — no ticket or RSVP required/);
     if (door) {
-      assert.match(html, /PAY AT THE DOOR/); assert.doesNotMatch(html, /FREE ENTRY|Free entry/);
+      assert.match(html, /Pay at the door/); assert.doesNotMatch(html, /free entry/i);
       assert.match(html, /&lt;script&gt;not markup&lt;\/script&gt;/);
       assert.equal(card.doorPrice, 500); assert.equal(card.admissionNotes, event.admissionNotes);
       const { NativeCheckout } = require('../lib/ticketing/native-checkout');
@@ -49,7 +49,7 @@ for (const mode of ['free', 'door']) test(`${mode} events publish without invent
       await assert.rejects(h.service.requestRsvpVerification({ eventId: eid, email: actor.email }, actor, 'waitlist'), /not open/);
     }
     assert.match(html, /123 Hidden Lane/); // Fixture address is deliberately public for this event.
-    for (const marker of ['native-checkout-form', 'native-checkout-config', 'stripe-checkout', 'BUY TICKETS HERE', 'Test payments only', 'data-ticket-quantity']) assert.ok(!html.includes(marker), marker);
+    for (const marker of ['native-checkout-form', 'native-checkout-config', 'stripe-checkout', 'Buy tickets here', 'Test payments only', 'data-ticket-quantity']) assert.ok(!html.includes(marker), marker);
     const schema = JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1]);
     assert.equal(schema.isAccessibleForFree, !door); assert.equal(schema.offers, undefined);
     const discovery = await (await fetch(`${url}/events`)).text();
@@ -61,7 +61,7 @@ for (const mode of ['free', 'door']) test(`${mode} events publish without invent
       const saved = await h.service.save(eid, { doorPrice: 750, admissionNotes: 'Cash only.' }, 1, h.staff, true);
       assert.equal(saved.appliedToPublicPage, true);
       const updated = await (await fetch(`${url}/events/${event.slug}`)).text();
-      assert.match(updated, /\$7.50 entry\./); assert.match(updated, /Cash only\./);
+      assert.match(updated, /<h2>\$7\.50 entry<\/h2>/); assert.match(updated, /Cash only\./);
       assert.equal((await h.db.collection('currentEvents').doc(`native-${eid}`).get()).data().doorPrice, 750);
       const restored = await h.service.restore(eid, 1, 2, h.staff);
       assert.equal(restored.draft.doorPrice, 750); assert.equal(restored.draft.admissionNotes, 'Cash only.');
