@@ -185,7 +185,7 @@ async function submit(page, expected, status = 'paid', native = false) {
     assert.equal(await adminLinks.count(), 2);
     await page.waitForFunction(() => [...document.querySelectorAll('[data-auth-admin]')].every(link => link.hidden));
     await db.collection('adminUsers').doc(users[1].uid).set({ name: 'Navigation test admin' });
-    await page.getByRole('link', { name: 'Ticket Admin', exact: true }).click();
+    await page.getByRole('link', { name: 'Ticket admin', exact: true }).click();
     await page.waitForURL(`${base}/tickets/admin`);
     await page.locator('#staff-controls:not([hidden])').waitFor();
     assert.equal(await page.locator('.desktop-nav [data-auth-admin]').getAttribute('aria-current'), 'page');
@@ -196,7 +196,7 @@ async function submit(page, expected, status = 'paid', native = false) {
     await page.screenshot({ path: 'tmp/ticket-admin-navigation-desktop.png' });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: 'Open menu', exact: true }).click();
-    await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name: 'Ticket Admin', exact: true }).waitFor();
+    await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name: 'Ticket admin', exact: true }).waitFor();
     await page.screenshot({ path: 'tmp/ticket-admin-navigation-mobile.png' });
     stage = 'admin navigation with Firestore connection blocked';
     const recoveryContext = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 900 } });
@@ -206,12 +206,12 @@ async function submit(page, expected, status = 'paid', native = false) {
     await recovery.goto(`${base}/events`); await signIn(recovery, users[1]);
     const deployment = await (await recovery.request.get(`${base}/__deployment`)).json();
     assert.equal(new URL(await recovery.locator('script[src*="/assets/site.js"]').getAttribute('src'), base).searchParams.get('v'), deployment.revision);
-    await recovery.getByRole('link', { name: 'Open App', exact: true }).waitFor();
-    await recovery.getByRole('link', { name: 'Ticket Admin', exact: true }).waitFor();
+    await recovery.getByRole('link', { name: 'Open app', exact: true }).waitFor();
+    await recovery.getByRole('link', { name: 'Ticket admin', exact: true }).waitFor();
     await recovery.screenshot({ path: 'tmp/ticket-admin-navigation-recovery.png' });
     await recovery.setViewportSize({ width: 390, height: 844 });
     await recovery.getByRole('button', { name: 'Open menu', exact: true }).click();
-    await recovery.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name: 'Ticket Admin', exact: true }).waitFor();
+    await recovery.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name: 'Ticket admin', exact: true }).waitFor();
     await signIn(recovery, users[0]);
     await recovery.waitForFunction(() => [...document.querySelectorAll('[data-auth-admin]')].every(link => link.hidden));
     const otherAccount = await recovery.evaluate(async uid => {
@@ -225,7 +225,7 @@ async function submit(page, expected, status = 'paid', native = false) {
     await db.collection('adminUsers').doc(users[1].uid).delete();
     await page.waitForFunction(() => [...document.querySelectorAll('[data-auth-admin]')].every(link => link.hidden));
     await db.collection('adminUsers').doc(users[1].uid).set({ name: 'Navigation test admin' });
-    await page.getByRole('link', { name: 'Ticket Admin', exact: true }).waitFor();
+    await page.getByRole('link', { name: 'Ticket admin', exact: true }).waitFor();
     stage = 'backend authentication denial overrides live role';
     let denyLookup, lookupStarted;
     const heldLookup = new Promise(resolveLookup => { lookupStarted = resolveLookup; });
@@ -235,7 +235,7 @@ async function submit(page, expected, status = 'paid', native = false) {
     });
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`${base}/events`); await heldLookup;
-    await page.getByRole('link', { name: 'Ticket Admin', exact: true }).waitFor();
+    await page.getByRole('link', { name: 'Ticket admin', exact: true }).waitFor();
     const deniedResponse = page.waitForResponse(response => response.url().endsWith('/tickets/api/account/navigation') && response.status() === 401);
     denyLookup(); await deniedResponse;
     await page.waitForFunction(() => [...document.querySelectorAll('[data-auth-admin]')].every(link => link.hidden));

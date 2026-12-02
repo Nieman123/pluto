@@ -39,7 +39,7 @@ for (const mode of ['free', 'door']) test(`${mode} events publish without invent
     let html;
     try { const result = await fetch(`${url}/events/${event.slug}`); assert.equal(result.status, 200); html = await result.text(); }
     finally { h.service.event = originalEvent; }
-    assert.match(html, door ? /\$5 entry\./ : /Free entry — no ticket or RSVP required/);
+    assert.match(html, door ? /<h2>\$5 entry<\/h2>/ : /Free entry — no ticket or RSVP required/);
     if (door) {
       assert.match(html, /Pay at the door/); assert.doesNotMatch(html, /free entry/i);
       assert.match(html, /&lt;script&gt;not markup&lt;\/script&gt;/);
@@ -61,7 +61,7 @@ for (const mode of ['free', 'door']) test(`${mode} events publish without invent
       const saved = await h.service.save(eid, { doorPrice: 750, admissionNotes: 'Cash only.' }, 1, h.staff, true);
       assert.equal(saved.appliedToPublicPage, true);
       const updated = await (await fetch(`${url}/events/${event.slug}`)).text();
-      assert.match(updated, /\$7.50 entry\./); assert.match(updated, /Cash only\./);
+      assert.match(updated, /<h2>\$7\.50 entry<\/h2>/); assert.match(updated, /Cash only\./);
       assert.equal((await h.db.collection('currentEvents').doc(`native-${eid}`).get()).data().doorPrice, 750);
       const restored = await h.service.restore(eid, 1, 2, h.staff);
       assert.equal(restored.draft.doorPrice, 750); assert.equal(restored.draft.admissionNotes, 'Cash only.');
