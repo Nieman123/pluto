@@ -60,7 +60,7 @@ async function surface(page, name) {
       assert.equal((await guest.locator('#event-info').innerText()).match(/pay at the door/gi)?.length, 1, 'the admission card labels door payment once');
       assert.equal(await guest.locator('#native-checkout-form, #native-checkout-config, #stripe-checkout').count(), 0);
       assert.match(await guest.locator('#event-info').innerText(), /Admission handled by the venue\.\nCash only\./);
-      assert.doesNotMatch(await guest.locator('main').innerText(), /FREE ENTRY|Free entry|BUY TICKETS/);
+      assert.doesNotMatch(await guest.locator('main').innerText(), /free entry|buy tickets/i);
       const schema = JSON.parse(await guest.locator('script[type="application/ld+json"]').textContent());
       assert.equal(schema.isAccessibleForFree, false); assert.equal(schema.offers, undefined);
       await surface(guest, `door-event-${width}`);

@@ -102,3 +102,61 @@ html{scroll-padding-top:100px}.native-event.checkout-active .native-hero,.native
 .calendar-provider small { margin-top: 4px; font-size: .75rem; color: #d4c5df; line-height: 1.5; }
 .calendar-provider-icon { width: 24px; height: 24px; flex: 0 0 24px; font-size: 22px; font-weight: 700; color: #c4a2ff; text-align: center; }
 .calendar-picker :focus-visible { outline: 2px solid #ffd198; outline-offset: 4px; }
+
+/* Public event pages, unslop pass: quiet plum chrome, the event art carries the color,
+   and the ticket panel uses the site's ticket-stub signature. Organizer themes
+   (--event-accent, --event-font, theme-light) are respected. */
+.events-discovery .icon, .native-event .icon { width: 16px; height: 16px; flex: 0 0 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vertical-align: -2px; }
+.events-discovery, .native-section { animation: rise 520ms cubic-bezier(.2, .7, .2, 1) both; }
+.discovery-heading h1 { font-weight: 500; letter-spacing: -.02em; line-height: 1.05; }
+.discover-grid { gap: 24px; }
+.discover-card { border: 1px solid rgba(246, 241, 247, .08); border-radius: 14px; animation: none; transition: border-color 140ms ease, background-color 140ms ease; }
+.discover-card:hover { transform: none; box-shadow: none; border-color: #342c38; background: #1e1a21; }
+.discover-card:hover .discover-art > img { transform: none; }
+.discover-art { background: #241f28; }
+.discover-placeholder { background: #241f28; color: #8f8494; font: 500 .875rem Montserrat, sans-serif; letter-spacing: 0; gap: 12px; }
+.discover-placeholder img { width: 72px; height: 72px; opacity: .9; }
+.status-pill { padding: 4px 10px; border-color: rgba(246, 241, 247, .16); background: transparent; color: #bdb2c1; font-size: .75rem; letter-spacing: 0; text-transform: none; }
+.discover-status { left: 16px; bottom: 16px; background: rgba(18, 15, 20, .86); color: #f6f1f7; border-color: rgba(246, 241, 247, .16); backdrop-filter: none; }
+.discover-flyer { transition: none; }
+.discover-flyer:hover { transform: none; }
+.discover-flyer img { border-color: rgba(246, 241, 247, .24); box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
+.discover-body { position: relative; padding: 24px; border-top: 1px dashed #342c38; }
+.discover-body::before, .discover-body::after { content: ""; position: absolute; top: -11px; width: 20px; height: 20px; border-radius: 50%; background: var(--ink); border: 1px solid rgba(246, 241, 247, .08); }
+.discover-body::before { left: -11px; }
+.discover-body::after { right: -11px; }
+.discover-date { color: var(--orange); font: .8rem "Source Code Pro", monospace; letter-spacing: 0; text-transform: none; margin-bottom: 8px; }
+.discover-body h2 { font-weight: 500; font-size: clamp(1.5rem, 2.4vw, 2rem); letter-spacing: -.01em; margin-bottom: 8px; }
+.discover-body h2 a:hover { color: var(--text); text-decoration: underline; text-decoration-color: var(--orange); text-underline-offset: 6px; }
+.discover-intro { margin-bottom: 24px; font-size: .925rem; }
+.discover-footer { padding-top: 16px; border-top: 1px solid rgba(246, 241, 247, .08); font-size: .85rem; }
+.discover-action { gap: 8px; padding: 8px 16px; border: 0; border-radius: 8px; background: var(--orange); color: var(--on-orange); font-size: .85rem; font-weight: 500; transition: background-color 140ms ease; }
+.discover-action:hover { background: var(--orange-hover); transform: none; }
+.discover-action span { font-size: inherit; display: inline-flex; }
+.events-discovery .empty-state { padding: 48px 24px; border: 1px solid rgba(246, 241, 247, .08); border-radius: 14px; background: var(--surface); }
+.discover-history-link { border-top-color: rgba(246, 241, 247, .08); }
+.ticketing-console :focus-visible, .discover-card :focus-visible { outline-color: var(--orange); }
+
+.native-event:not(.theme-light):not(.theme-artwork-dark) { background: var(--ink); }
+
+.native-hero:after { background: linear-gradient(0deg, var(--ink) 0%, rgba(18, 15, 20, .55) 45%, rgba(18, 15, 20, .2) 100%); }
+.theme-artwork-dark .native-hero:after { background: linear-gradient(0deg, #0b090d 0%, rgba(11, 9, 13, .3) 60%, transparent 100%); }
+.native-hero h1 { font-weight: 500; letter-spacing: -.02em; }
+.native-section h2 { font-weight: 500; letter-spacing: -.01em; }
+.native-location-notice { border-radius: 0 8px 8px 0; }
+.native-flyer, .native-gallery figure, .native-lineup img, .native-gallery img { border-radius: 14px; }
+.native-gallery img { transition: none; }
+.native-gallery a:hover img { transform: none; }
+.native-lineup article { border-radius: 14px; }
+.native-event:not(.theme-light) .native-lineup article { background: var(--surface); border-color: rgba(246, 241, 247, .08); }
+.ticket-panel { --notch: 10px; border-radius: 14px; background: var(--surface); border-color: rgba(246, 241, 247, .1); box-shadow: none; }
+.ticket-panel > .eyebrow:first-child { margin: -4px -24px 16px; padding: 0 24px 16px; border-bottom: 1px dashed #342c38; font: .8rem "Source Code Pro", monospace; }
+.ticket-panel input, .ticket-panel select { border-radius: 8px; border-color: #3d3442; background: var(--ink); }
+.ticket-panel input:focus, .ticket-panel select:focus { border-color: var(--event-accent); box-shadow: none; }
+.ticket-choice { border-bottom-color: rgba(246, 241, 247, .08); }
+.native-sticky-cta { box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
+.ticket-notice { background: #241f28; color: var(--text); font-size: .875rem; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.discovery-heading { max-width: 900px; }
+.discovery-heading h1 { font-size: clamp(2.75rem, 6vw, 5.25rem); }
+.native-location-notice { max-width: 640px; }
