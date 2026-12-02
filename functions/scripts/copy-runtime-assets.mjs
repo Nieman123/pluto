@@ -19,6 +19,7 @@ await cp(resolve(repoRoot, 'assets/rentals/initial-inventory.json'), resolve(fun
 await cp(resolve(repoRoot, 'assets/experience/pluto-logo-small.png'), resolve(functionsRoot, 'lib/content/wallet-logo.png'));
 await cp(resolve(repoRoot, 'site/static/assets/rentals.css'), resolve(functionsRoot, 'lib/templates/rentals.css.njk'));
 await cp(resolve(repoRoot, 'site/static/assets/legal.css'), resolve(functionsRoot, 'lib/templates/legal.css.njk'));
+await cp(resolve(repoRoot, 'site/static/assets/waiver.css'), resolve(functionsRoot, 'lib/templates/waiver.css.njk'));
 await cp(
   resolve(repoRoot, "site/static/assets/site.css"),
   resolve(functionsRoot, "lib/templates/site.css.njk"),
