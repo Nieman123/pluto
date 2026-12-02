@@ -77,3 +77,16 @@ test('homepage renders its empty state when all events have ended', async () => 
   assert.match(html, /New events are being prepared. Check back soon./);
   assert.doesNotMatch(html, /class="event-card"/);
 });
+
+test('archived ManaFest hides its legacy card but keeps a published future ManaFest', async () => {
+  const { homepageEvents } = require('../lib/public-data');
+  const cards = await loadHomepageEvents(database([
+    { ...event('manafest-2027', '2027-09-17T12:00:00-04:00', '2027-09-20T12:00:00-04:00'), title: 'Manafest 2027' },
+    event('subterranea', '2026-12-04T21:00:00-05:00', '2026-12-05T02:00:00-05:00'),
+  ], [{ id: 'manafest-2026', title: 'ManaFest 2026', ticketUrl: 'https://posh.vip/e/manafest-2026' }]), origin, now);
+  assert.deepEqual(cards.map(card => card.id).sort(), ['manafest-2026', 'native-manafest-2027', 'native-subterranea']);
+  const shown = homepageEvents(cards, true);
+  assert.deepEqual(shown.map(card => card.id).sort(), ['native-manafest-2027', 'native-subterranea']);
+  assert.equal(shown.find(card => card.id === 'native-manafest-2027').isManaFest, false);
+  assert.equal(homepageEvents(cards, false).length, 3);
+});

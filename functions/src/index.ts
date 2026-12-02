@@ -24,6 +24,7 @@ import { loadHomepageEvents } from './public-events';
 import {
   docsForLinks,
   fallbackEvents,
+  homepageEvents,
   mergeLinks,
   publicHtmlCacheControl,
   serializeJsonLd,
@@ -170,7 +171,7 @@ app.get('/.well-known/apple-app-site-association', (_request, response) => {
 });
 
 app.get("/", async (_request: Request, response: Response) => {
-  const events = (await loadEvents()).filter((event) => manaFest.status !== "archived" || !event.isManaFest);
+  const events = homepageEvents(await loadEvents(), manaFest.status === "archived");
   const jsonLd = serializeJsonLd([
     {
       "@context": "https://schema.org",
