@@ -110,8 +110,10 @@ html{scroll-padding-top:100px}.native-event.checkout-active .native-hero,.native
 .events-discovery, .native-section { animation: rise 520ms cubic-bezier(.2, .7, .2, 1) both; }
 .discovery-heading h1 { font-weight: 500; letter-spacing: -.02em; line-height: 1.05; }
 .discover-grid { gap: 24px; }
-.discover-card { border: 1px solid rgba(246, 241, 247, .08); border-radius: 14px; animation: none; transition: border-color 140ms ease, background-color 140ms ease; }
-.discover-card:hover { transform: none; box-shadow: none; border-color: #342c38; background: #1e1a21; }
+.discover-card { border: 0; border-radius: 14px; background: transparent; animation: none; }
+.discover-card:hover { transform: none; box-shadow: none; }
+.discover-card:hover .discover-body { background: #1e1a21; }
+.discover-art { border-radius: 14px 14px 0 0; }
 .discover-card:hover .discover-art > img { transform: none; }
 .discover-art { background: #241f28; }
 .discover-placeholder { background: #241f28; color: #8f8494; font: 500 .875rem Montserrat, sans-serif; letter-spacing: 0; gap: 12px; }
@@ -121,10 +123,10 @@ html{scroll-padding-top:100px}.native-event.checkout-active .native-hero,.native
 .discover-flyer { transition: none; }
 .discover-flyer:hover { transform: none; }
 .discover-flyer img { border-color: rgba(246, 241, 247, .24); box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
-.discover-body { position: relative; padding: 24px; border-top: 1px dashed #342c38; }
-.discover-body::before, .discover-body::after { content: ""; position: absolute; top: -11px; width: 20px; height: 20px; border-radius: 50%; background: var(--ink); border: 1px solid rgba(246, 241, 247, .08); }
-.discover-body::before { left: -11px; }
-.discover-body::after { right: -11px; }
+/* The stub body cuts real notches at the tear line, so no border runs past them. */
+.discover-body { padding: 24px; border: 1px solid rgba(246, 241, 247, .08); border-top: 1px dashed #342c38; border-radius: 0 0 14px 14px; background: var(--surface); transition: background-color 140ms ease;
+  -webkit-mask: radial-gradient(circle 10px at 0 0, transparent 97%, #000) left / 51% 100% no-repeat, radial-gradient(circle 10px at 100% 0, transparent 97%, #000) right / 51% 100% no-repeat;
+          mask: radial-gradient(circle 10px at 0 0, transparent 97%, #000) left / 51% 100% no-repeat, radial-gradient(circle 10px at 100% 0, transparent 97%, #000) right / 51% 100% no-repeat; }
 .discover-date { color: var(--orange); font: .8rem "Source Code Pro", monospace; letter-spacing: 0; text-transform: none; margin-bottom: 8px; }
 .discover-body h2 { font-weight: 500; font-size: clamp(1.5rem, 2.4vw, 2rem); letter-spacing: -.01em; margin-bottom: 8px; }
 .discover-body h2 a:hover { color: var(--text); text-decoration: underline; text-decoration-color: var(--orange); text-underline-offset: 6px; }
@@ -160,3 +162,7 @@ html{scroll-padding-top:100px}.native-event.checkout-active .native-hero,.native
 .discovery-heading { max-width: 900px; }
 .discovery-heading h1 { font-size: clamp(2.75rem, 6vw, 5.25rem); }
 .native-location-notice { max-width: 640px; }
+.discover-artwork { border-radius: 14px 14px 0 0; overflow: hidden;
+  -webkit-mask: radial-gradient(circle 10px at 0 100%, transparent 97%, #000) left / 51% 100% no-repeat, radial-gradient(circle 10px at 100% 100%, transparent 97%, #000) right / 51% 100% no-repeat;
+          mask: radial-gradient(circle 10px at 0 100%, transparent 97%, #000) left / 51% 100% no-repeat, radial-gradient(circle 10px at 100% 100%, transparent 97%, #000) right / 51% 100% no-repeat; }
+
