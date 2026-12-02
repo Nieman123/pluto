@@ -168,6 +168,16 @@ export function normalizeEvent(id: string, data: DocumentData, now = Date.now())
   };
 }
 
+// Once ManaFest 2026 is archived, hide its legacy card and fallback event. Events
+// published through ticketing (native-*) are always shown, such as a future
+// ManaFest, but without the "ManaFest details" link to the archived 2026 page.
+export function homepageEvents(events: PublicEvent[], manaFestArchived: boolean): PublicEvent[] {
+  if (!manaFestArchived) return events;
+  return events
+    .filter((event) => !event.isManaFest || event.id.startsWith("native-"))
+    .map((event) => (event.isManaFest ? { ...event, isManaFest: false } : event));
+}
+
 export function sortEvents(events: PublicEvent[]): PublicEvent[] {
   return [...events].sort((a, b) => a.sortOrder - b.sortOrder || b.updatedAtMs - a.updatedAtMs);
 }

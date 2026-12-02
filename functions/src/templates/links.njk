@@ -2,7 +2,9 @@
 
 {% block content %}
   <section class="links-hero" aria-labelledby="links-title">
-    <h1 id="links-title"><img src="/assets/images/pluto-logo.webp" width="150" height="150" alt="Pluto Events links"></h1>
+    <img src="/assets/images/pluto-logo.webp" width="96" height="96" alt="">
+    <h1 id="links-title">Find Pluto online</h1>
+    <p>Tickets, social channels, artists and official Pluto Events links</p>
   </section>
 
   <div class="links-sections">
@@ -13,9 +15,9 @@
           {% for link in links %}
             <li>
               <a class="link-row" href="{{ link.url }}" target="_blank" rel="noopener noreferrer">
-                {% if link.imageUrl %}<img class="{% if link.isImageCircular %}circular{% endif %}" src="{{ link.imageUrl }}" width="64" height="64" alt="" loading="lazy">{% else %}<span class="link-icon" aria-hidden="true">↗</span>{% endif %}
-                <span>{{ link.title }}</span>
-                <span class="link-arrow" aria-hidden="true">↗</span>
+                {% if link.imageUrl %}<img class="{% if link.isImageCircular %}circular{% endif %}" src="{{ link.imageUrl }}" width="48" height="48" alt="" loading="lazy">{% else %}<span class="link-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg></span>{% endif %}
+                <span class="link-title">{{ link.title }}</span>
+                <span class="link-arrow" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></span>
               </a>
             </li>
           {% endfor %}

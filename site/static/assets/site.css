@@ -323,7 +323,13 @@ p { color: var(--muted); }
   overflow: hidden;
   background: var(--surface);
   display: grid;
-  grid-template-columns: minmax(160px, .8fr) 1fr;
+  --tear: 42%;
+  grid-template-columns: var(--tear) 1fr;
+  /* Real notches cut through the card and its border at the tear line. */
+  -webkit-mask: radial-gradient(circle 10px at var(--tear) 0, transparent 97%, #000) top / 100% 51% no-repeat,
+                radial-gradient(circle 10px at var(--tear) 100%, transparent 97%, #000) bottom / 100% 51% no-repeat;
+          mask: radial-gradient(circle 10px at var(--tear) 0, transparent 97%, #000) top / 100% 51% no-repeat,
+                radial-gradient(circle 10px at var(--tear) 100%, transparent 97%, #000) bottom / 100% 51% no-repeat;
   transition: border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
 }
 .event-card > img { width: 100%; height: 100%; aspect-ratio: 3 / 4; object-fit: cover; }
@@ -336,10 +342,7 @@ p { color: var(--muted); }
 .event-card-body {
   padding: 32px 28px;
   border-left: 1px dashed var(--line);
-  /* Half notches at the tear line. The body stays unpositioned so the stretched card link covers the whole card. */
-  background:
-    radial-gradient(circle at 0 0, var(--ink) 9px, transparent 10px),
-    radial-gradient(circle at 0 100%, var(--ink) 9px, transparent 10px);
+  /* Unpositioned, so the stretched card link covers the whole card. */
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -347,7 +350,7 @@ p { color: var(--muted); }
 .event-card-link { color: inherit; text-decoration: none; }
 .event-card-link::after { content: ""; position: absolute; inset: 0; z-index: 1; }
 .event-card:has(.event-card-link):hover { border-color: var(--line); background: #1e1a21; }
-.event-card:focus-within { outline: 2px solid var(--orange); outline-offset: 4px; }
+.event-card:focus-within { outline: 2px solid var(--orange); outline-offset: -2px; }
 .event-actions a { position: relative; z-index: 2; }
 .event-card-body h3 { font-size: 1.375rem; }
 .event-card-body p { margin: 0 0 24px; font-size: .925rem; white-space: pre-line; }
@@ -516,7 +519,7 @@ p { color: var(--muted); }
   .section { width: calc(100% - 32px); padding: 64px 0; }
   .section-heading { grid-template-columns: 1fr; gap: 12px; margin-bottom: 28px; }
   .section-heading > p { margin-top: 0; }
-  .event-card { grid-template-columns: 120px 1fr; }
+  .event-card { --tear: 120px; }
   .event-card-body { padding: 20px 16px; }
   .event-card-body h3 { font-size: 1.05rem; }
   .event-card-body p { font-size: .85rem; }
