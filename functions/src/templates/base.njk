@@ -24,6 +24,7 @@
     {% if path == '/rentals' %}<style>{% include "rentals.css.njk" %}</style>{% endif %}
     {% if path == '/links' %}<link rel="stylesheet" href="/assets/links.css?v={{ assetVersion }}">{% endif %}
     {% if legalPage %}<style>{% include "legal.css.njk" %}</style>{% endif %}
+    {% if path == '/manafest' %}<style>{% include "manafest.css.njk" %}</style>{% endif %}
     {% if path == '/manafest-waiver' %}<style>{% include "waiver.css.njk" %}</style>{% endif %}
     {% if jsonLd %}<script type="application/ld+json">{{ jsonLd | safe }}</script>{% endif %}
     {% if googleAnalyticsId %}<script src="/assets/analytics.js?v={{ assetVersion }}" data-measurement-id="{{ googleAnalyticsId }}"></script>{% endif %}
@@ -84,7 +85,7 @@
           <img src="/assets/images/pluto-logo.webp" width="40" height="40" alt="">
           <span>Pluto Events</span>
         </a>
-        <p>Underground sound and strange gatherings with room to be yourself.</p>
+        <p>Underground gatherings with big sound, room to be yourself is included.</p>
       </div>
       <nav aria-label="Footer navigation">
         <a href="/events">Events & tickets</a>
