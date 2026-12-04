@@ -4,7 +4,7 @@
   <section class="home-hero" aria-labelledby="home-title">
     <div class="hero-media" id="home-gallery" role="group" aria-roledescription="carousel" aria-label="Pluto Events photo gallery" data-gallery>
       {% set gallery = [
-        { src: 'elysium-4.webp', width: 1400, height: 1120, alt: 'Three friends smiling with their arms around each other at a Pluto Events party' },
+        { src: 'elysium-4.webp', width: 1400, height: 1120, position: '50% 20%', alt: 'Three friends smiling with their arms around each other at a Pluto Events party' },
         { src: 'manafest-2026-friends.webp', width: 1743, height: 1307, position: '49% 60%', alt: 'Two friends smiling beneath colorful string lights, one wearing a mushroom hat' },
         { src: 'manafest-2026-light-canopy.webp', width: 1743, height: 1307, position: '50% 42%', alt: 'Glowing string lights and fabric canopies above the nighttime dance floor' },
         { src: 'manafest-2026-fire-fans.webp', width: 2560, height: 1707, position: '63% 25%', alt: 'A fire performer holding flaming fans overhead at ManaFest 2026' },
@@ -24,9 +24,9 @@
     <div class="hero-shade"></div>
     <div class="hero-inner">
       <div class="hero-content">
-        <p class="eyebrow">Pluto Events · Asheville, NC</p>
-        <h1 id="home-title">Underground parties and campouts in Asheville</h1>
-        <p class="hero-copy">Immersive nights built around heavy sound, local art and the community that makes them.</p>
+        <p class="eyebrow">Pluto Events</p>
+        <h1 id="home-title">Underground parties and campouts</h1>
+        <p class="hero-copy">Immersive nights built around heavy sound, local art and the community that makes them.<span class="hero-place">Asheville, NC and surrounding areas</span></p>
         <div class="hero-actions">
           <a class="button button-primary button-large" href="#events">See upcoming events</a>
           <a class="button button-glass button-large" href="/manafest">Relive ManaFest 2026</a>
@@ -50,10 +50,7 @@
   {% include "app-install-cta.njk" %}
 
   <section class="section events-section" id="events" aria-labelledby="events-title">
-    <div class="section-heading">
-      <div><p class="eyebrow">What's next</p><h2 id="events-title">Upcoming events</h2></div>
-      <p>Tickets, details and everything you need before you arrive.</p>
-    </div>
+    <h2 class="events-title" id="events-title">Upcoming events</h2>
     <div class="event-grid">
       {% for event in events %}
         <article class="event-card" aria-labelledby="event-{{ loop.index }}-title">
@@ -75,6 +72,15 @@
       {% else %}
         <p class="empty-state">New events are being prepared. Check back soon.</p>
       {% endfor %}
+    </div>
+  </section>
+
+  <section class="section home-about" aria-labelledby="home-about-title">
+    <img src="/gallery/manafest-2026-live-painting.webp" width="2560" height="1707" alt="An artist painting beside the dance floor under purple lights at ManaFest 2026" loading="lazy" decoding="async">
+    <div>
+      <p class="eyebrow">About Pluto</p>
+      <h2 id="home-about-title">Made by artists, for the dance floor</h2>
+      <p>Pluto is an artist-led production company spotlighting rising talent across the Southeast. We believe well-curated events bring people together, so we care for every detail of the night and keep tickets at a fair price.</p>
     </div>
   </section>
 

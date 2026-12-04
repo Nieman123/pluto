@@ -358,6 +358,15 @@ p { color: var(--muted); }
 .event-art-fallback { min-height: 300px; background: var(--surface-raised); color: var(--faint); display: grid; place-items: center; font: 1.5rem "Source Code Pro", monospace; }
 .empty-state { padding: 40px; border: 1px solid var(--line); border-radius: var(--radius-card); }
 
+.hero-place { display: block; margin-top: 8px; color: var(--muted); font-size: .95rem; }
+.events-title { margin-bottom: 40px; }
+
+/* About: a photo from the floor beside who Pluto is */
+.home-about { padding-top: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 64px; }
+.home-about img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; object-position: 59% 42%; border: 1px solid var(--hairline); border-radius: var(--radius-card); }
+.home-about h2 { max-width: 520px; }
+.home-about p:not(.eyebrow) { max-width: 520px; margin: 0; font-size: 1.05rem; }
+
 /* Rentals: a split with the real gear */
 .home-rentals .rentals-split {
   display: grid;
@@ -500,7 +509,7 @@ p { color: var(--muted); }
 @media (max-width: 900px) {
   .event-grid { grid-template-columns: 1fr; }
   .manafest-hero { grid-template-columns: minmax(220px, .7fr) 1fr; gap: 36px; }
-  .home-rentals .rentals-split { grid-template-columns: 1fr; gap: 40px; }
+  .home-rentals .rentals-split, .home-about { grid-template-columns: 1fr; gap: 40px; }
 }
 
 @media (max-width: 680px) {
