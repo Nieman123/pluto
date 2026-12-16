@@ -240,7 +240,10 @@ class PlutoBottomNavigation extends StatelessWidget {
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        // heightFactor keeps the bar its own height inside
+        // Scaffold.bottomNavigationBar instead of filling the screen.
         child: Center(
+          heightFactor: 1,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 680),
             // Frosted glass: content scrolls behind the nav and stays faintly

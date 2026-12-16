@@ -54,6 +54,17 @@ void main() {
     expect(find.text('Manafest'), findsOneWidget);
   });
 
+  testWidgets('nav keeps its own height inside a Scaffold', (tester) async {
+    await _pump(
+      tester,
+      ValueNotifier<FestivalSessionState>(FestivalSessionState.empty),
+    );
+    expect(
+      tester.getSize(find.byType(PlutoBottomNavigation)).height,
+      lessThan(120),
+    );
+  });
+
   testWidgets('previewers without a follow do not get the tab', (tester) async {
     await _pump(
       tester,
