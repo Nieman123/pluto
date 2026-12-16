@@ -6,7 +6,6 @@ const firebase = JSON.parse(await readFile("firebase.json", "utf8"));
 const manifest = JSON.parse(await readFile("web/manifest.json", "utf8"));
 const firebaseOptions = await readFile("lib/firebase_options.dart", "utf8");
 const appEntryPoint = await readFile("lib/main.dart", "utf8");
-const manaFestPage = await readFile("lib/manafest_page.dart", "utf8");
 const publicSiteEntryPoint = await readFile("site/src/site.js", "utf8");
 const flutterWebShell = await readFile("web/index.html", "utf8");
 const flutterBootstrap = await readFile("web/flutter_bootstrap.js", "utf8");
@@ -108,5 +107,4 @@ test("web accessibility activates without forcing Flutter semantics", () => {
     /requestAnimationFrame\(\(\) => \{\s*requestAnimationFrame\(removeSplashOnFirstFrame\)/,
   );
   assert.match(flutterBootstrap, /window\.removeSplashFromWeb\?\.\(\)/);
-  assert.match(manaFestPage, /linkUrl: Uri\.tryParse\(item\.url\)/);
 });

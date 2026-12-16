@@ -166,7 +166,10 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
     }
     return ColoredBox(
         color: PlutoColors.background,
-        child: ListView(padding: const EdgeInsets.all(20), children: [
+        child: ListView(
+            padding: EdgeInsets.fromLTRB(
+                20, 20, 20, plutoScrollBottomInset(context, 20)),
+            children: [
           Align(
               child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 680),

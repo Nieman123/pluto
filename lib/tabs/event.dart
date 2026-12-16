@@ -146,7 +146,7 @@ class Event extends StatelessWidget {
                     ),
                   if (showManaFestDetails)
                     OutlinedButton(
-                      onPressed: () => context.go('/manafest'),
+                      onPressed: () => context.go('/festival'),
                       child: const Text('ManaFest Details'),
                     ),
                 ],

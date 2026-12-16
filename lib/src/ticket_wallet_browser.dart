@@ -168,7 +168,8 @@ class TicketWalletBrowser extends StatelessWidget {
                               ],
                             ]))),
           SliverPadding(
-              padding: EdgeInsets.fromLTRB(inset, 12, inset, edge),
+              padding: EdgeInsets.fromLTRB(
+                  inset, 12, inset, plutoScrollBottomInset(context, edge)),
               sliver: SliverToBoxAdapter(
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

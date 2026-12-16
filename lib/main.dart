@@ -9,16 +9,14 @@ import 'package:go_router/go_router.dart';
 
 import 'admin_page.dart' deferred as admin_page hide AdminSectionX;
 import 'app.dart';
-import 'camping.dart' deferred as camping;
 import 'delete_account_page.dart' deferred as delete_account_page;
 import 'edit_profile_page.dart' deferred as edit_profile_page;
 import 'event_qr_scan_page.dart' deferred as event_qr_scan_page;
+import 'festival_hub_page.dart' deferred as festival_hub_page;
 import 'firebase_options.dart';
 import 'item_shop_page.dart' deferred as item_shop_page;
-import 'manafest_page.dart' deferred as manafest_page;
 import 'profile_page.dart' deferred as profile_page;
 import 'push_notifications.dart' deferred as push_notifications;
-import 'schedule.dart' deferred as schedule;
 import 'sign_on_page.dart' deferred as sign_on_page;
 import 'sign_up_page.dart' deferred as sign_up_page;
 import 'src/app_check.dart';
@@ -244,38 +242,39 @@ class _MyAppState extends State<MyApp> {
             },
           ),
           GoRoute(
-            path: '/manafest',
+            path: '/festival',
             pageBuilder: (BuildContext context, GoRouterState state) {
               return _buildTabPage(
                 state: state,
                 child: _buildDeferredPage(
-                  loadLibrary: manafest_page.loadLibrary,
+                  loadLibrary: festival_hub_page.loadLibrary,
                   builder: (BuildContext context) =>
-                      manafest_page.ManaFestPage(),
+                      festival_hub_page.FestivalHubPage(),
                 ),
               );
             },
+            routes: <RouteBase>[
+              GoRoute(
+                path: ':slug',
+                pageBuilder: (BuildContext context, GoRouterState state) {
+                  final String slug = state.pathParameters['slug']!;
+                  return _buildTabPage(
+                    state: state,
+                    child: _buildDeferredPage(
+                      loadLibrary: festival_hub_page.loadLibrary,
+                      builder: (BuildContext context) =>
+                          festival_hub_page.FestivalHubPage(slug: slug),
+                    ),
+                  );
+                },
+              ),
+            ],
           ),
         ],
       ),
-      GoRoute(
-        path: '/camping',
-        builder: (BuildContext context, GoRouterState state) {
-          return _buildDeferredPage(
-            loadLibrary: camping.loadLibrary,
-            builder: (BuildContext context) => camping.CampingInfoPage(),
-          );
-        },
-      ),
-      GoRoute(
-        path: '/schedule',
-        builder: (BuildContext context, GoRouterState state) {
-          return _buildDeferredPage(
-            loadLibrary: schedule.loadLibrary,
-            builder: (BuildContext context) => schedule.SchedulePage(),
-          );
-        },
-      ),
+      // The 2026 single-festival pages now live in the festival hub.
+      for (final String legacy in <String>['/manafest', '/camping', '/schedule'])
+        GoRoute(path: legacy, redirect: (_, __) => '/festival'),
       GoRoute(
         path: '/sign-on',
         builder: (BuildContext context, GoRouterState state) {
@@ -306,16 +305,18 @@ class _MyAppState extends State<MyApp> {
         },
       ),
       GoRoute(
-        path: '/admin/manafest',
+        path: '/admin/festivals',
         builder: (BuildContext context, GoRouterState state) {
           return _buildDeferredPage(
             loadLibrary: admin_page.loadLibrary,
             builder: (BuildContext context) => admin_page.AdminPage(
-              section: admin_page.AdminSection.manafest,
+              section: admin_page.AdminSection.festivals,
             ),
           );
         },
       ),
+      GoRoute(
+          path: '/admin/manafest', redirect: (_, __) => '/admin/festivals'),
       GoRoute(
         path: '/admin/events',
         builder: (BuildContext context, GoRouterState state) {

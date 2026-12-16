@@ -360,7 +360,8 @@ class _ProfilePageState extends State<ProfilePage> {
       builder: (BuildContext context, BoxConstraints constraints) {
         if (constraints.maxWidth < 1100) {
           return ListView(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.fromLTRB(
+                16, 16, 16, plutoScrollBottomInset(context)),
             children: <Widget>[
               PlutoEntrance(
                   child: _buildProfileSummary(user: user, profile: profile)),
@@ -379,13 +380,15 @@ class _ProfilePageState extends State<ProfilePage> {
         }
 
         return Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Expanded(
                 flex: 5,
                 child: SingleChildScrollView(
+                  padding: EdgeInsets.only(
+                      bottom: plutoScrollBottomInset(context)),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
@@ -406,6 +409,8 @@ class _ProfilePageState extends State<ProfilePage> {
               Expanded(
                 flex: 7,
                 child: SingleChildScrollView(
+                  padding: EdgeInsets.only(
+                      bottom: plutoScrollBottomInset(context)),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[

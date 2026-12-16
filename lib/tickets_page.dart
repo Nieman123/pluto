@@ -911,6 +911,9 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
             color: Colors.transparent,
             child: SafeArea(
                 top: false,
+                // The shell's floating nav reports its height as bottom
+                // padding; the wallet pads its own scroll view instead.
+                bottom: false,
                 child: TicketWalletBrowser(
                   header: header,
                   footer: footer,
