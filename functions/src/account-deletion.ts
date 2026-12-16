@@ -3,6 +3,7 @@ import { FieldPath, FieldValue, getFirestore, type Firestore, type Query, type Q
 import { randomUUID } from 'node:crypto';
 import { fail, hash, receipt } from './ticketing/domain';
 import { deploymentConfig } from './deployment-config';
+import { deleteFestivalUserData } from './festival-access';
 
 export const deletionCollection = 'accountDeletionRequests';
 const pageSize = 100;
@@ -78,6 +79,7 @@ export class AccountDeletion {
           // Repeat profile removal after ticket cleanup in case a previously
           // running server transaction overlapped the initial disable.
           await this.db.recursiveDelete(this.db.collection('userProfiles').doc(uid));
+          await deleteFestivalUserData(this.db, uid);
           try { await this.auth.deleteUser(uid); } catch (error: any) { if (error.code !== 'auth/user-not-found') throw error; }
           await ref.update({ status: 'completed', completedAt: Date.now(), uid: FieldValue.delete(), email: FieldValue.delete(),
             cursor: FieldValue.delete(), leaseUntil: 0, leaseId: FieldValue.delete(), lastErrorAt: FieldValue.delete() });

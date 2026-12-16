@@ -183,3 +183,9 @@ class _PerforationPainter extends CustomPainter {
   @override
   bool shouldRepaint(_PerforationPainter oldDelegate) => false;
 }
+
+/// Bottom padding for scroll views inside the signed-in shell. The bottom nav
+/// floats over content (see SignedInAppShell), and Scaffold reports its height
+/// through MediaQuery padding, so the last item can scroll fully clear of it.
+double plutoScrollBottomInset(BuildContext context, [double extra = 16]) =>
+    MediaQuery.paddingOf(context).bottom + extra;

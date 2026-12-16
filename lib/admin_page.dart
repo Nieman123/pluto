@@ -11,9 +11,9 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'festival_admin_panel.dart';
 import 'link_box.dart';
 import 'links_repository.dart';
-import 'manafest_admin_panel.dart';
 import 'public_media_repository.dart';
 import 'rentals_admin_panel.dart';
 import 'src/background/pluto_background.dart';
@@ -23,7 +23,7 @@ import 'src/nav_bar/nav_bar.dart';
 import 'user_profile_repository.dart';
 
 enum AdminSection {
-  manafest,
+  festivals,
   events,
   rentals,
   rewards,
@@ -33,8 +33,8 @@ enum AdminSection {
 extension AdminSectionX on AdminSection {
   String get label {
     switch (this) {
-      case AdminSection.manafest:
-        return 'ManaFest';
+      case AdminSection.festivals:
+        return 'Festivals';
       case AdminSection.events:
         return 'Events';
       case AdminSection.rentals:
@@ -48,8 +48,8 @@ extension AdminSectionX on AdminSection {
 
   String get routePath {
     switch (this) {
-      case AdminSection.manafest:
-        return '/admin/manafest';
+      case AdminSection.festivals:
+        return '/admin/festivals';
       case AdminSection.events:
         return '/admin/events';
       case AdminSection.rentals:
@@ -63,8 +63,8 @@ extension AdminSectionX on AdminSection {
 
   String get description {
     switch (this) {
-      case AdminSection.manafest:
-        return 'Manage festival schedule, guide, updates, hidden lineup, and hidden map data.';
+      case AdminSection.festivals:
+        return 'Set up festival hubs: lineup, schedule, info, updates, who can see what, and ticket links.';
       case AdminSection.events:
         return 'Create event pages and manage ticketed, RSVP and free events in Event Studio.';
       case AdminSection.rentals:
@@ -78,7 +78,7 @@ extension AdminSectionX on AdminSection {
 
   IconData get icon {
     switch (this) {
-      case AdminSection.manafest:
+      case AdminSection.festivals:
         return Icons.festival;
       case AdminSection.events:
         return Icons.event;
@@ -1438,8 +1438,8 @@ class _AdminPageState extends State<AdminPage> {
     switch (widget.section) {
       case null:
         return _buildAdminHome(user);
-      case AdminSection.manafest:
-        return const ManaFestAdminPanel();
+      case AdminSection.festivals:
+        return const FestivalAdminPanel();
       case AdminSection.rentals:
         return const RentalsAdminPanel();
       case AdminSection.events:

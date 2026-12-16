@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   application:
-    name: Application, rules and browser checks
+    name: Application and rules checks
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -46,7 +46,6 @@ jobs:
           npm ci
           npm ci --prefix functions
           flutter pub get --enforce-lockfile
-          npx playwright install --with-deps chromium
       - name: Unit tests and release safeguards
         run: npm test
       - name: Flutter analysis and tests
@@ -60,6 +59,54 @@ jobs:
           GCLOUD_PROJECT: demo-pluto-waiver
           WAIVER_STORAGE_BUCKET: demo-pluto-waiver.appspot.com
         run: npx --yes firebase-tools@15.32.1 emulators:exec --project demo-pluto-waiver --config firebase.waiver-preview.json --only auth,firestore,storage "npm run test:waiver:integration && npm run test:waiver:rules"
+      - name: Ticketing, RSVP, rewards and access rules
+        env:
+          GCLOUD_PROJECT: demo-pluto-ticketing
+          TICKETING_STORAGE_BUCKET: demo-pluto-ticketing.appspot.com
+        run: npx --yes firebase-tools@15.32.1 emulators:exec --project demo-pluto-ticketing --config firebase.ticketing-test.json --only auth,firestore,storage "npm run test:ticketing:integration && npm run test:ticketing:hardening && npm run test:ticketing:rotation && npm run test:ticketing:settings && npm run test:ticketing:order-operations && npm run test:ticketing:support && npm run test:ticketing:engagement && npm run test:ticketing:rsvp && npm run test:ticketing:free && npm run test:ticketing:rules && npm run test:rewards && npm run test:app-review && npm run test:festival:rules && npm run test:account-deletion"
+  browser:
+    # The browser regressions are the slowest part of validation, so they run
+    # in parallel shards. Each shard starts its own emulators and preview.
+    name: Browser regressions (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: core
+            suites: legal-pages-browser,browser,wallet-browser,scanner-pin-browser
+          - shard: accounts
+            suites: account-verification-browser,app-review-browser,rsvp-vip-browser,rsvp-browser,orders-browser,apple-signin-browser
+          - shard: checkout
+            suites: account-deletion-browser,free-events-browser,door-events-browser,checkout-account-browser,rewards-browser,rotation-recovery-browser,digital-wallet-browser,native-checkout-return-browser,checkout-recovery-browser,location-reveal-browser,operations-offline-browser,event-engagement-browser,event-discovery-browser,admin-revenue-browser
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.revision || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: '3.47.8'
+          channel: stable
+          cache: true
+      - name: Install locked dependencies
+        run: |
+          npm ci
+          npm ci --prefix functions
+          flutter pub get --enforce-lockfile
+          npx playwright install --with-deps chromium
       - name: Build isolated demo website and Flutter app
         env:
           GCLOUD_PROJECT: demo-pluto-ticketing
@@ -69,16 +116,33 @@ jobs:
         run: |
           flutter build web --release --base-href /app/ --dart-define=FIREBASE_EMULATOR_HOST=127.0.0.1 --dart-define=FIREBASE_EMULATOR_PROJECT=demo-pluto-ticketing
           npm run build:public
-      - name: Ticketing, RSVP, rewards, access rules and browser regressions
+      - name: Browser regressions
         env:
           GCLOUD_PROJECT: demo-pluto-ticketing
           TICKETING_STORAGE_BUCKET: demo-pluto-ticketing.appspot.com
-        run: npx --yes firebase-tools@15.32.1 emulators:exec --project demo-pluto-ticketing --config firebase.ticketing-test.json --only auth,firestore,storage "npm run test:ticketing:integration && npm run test:ticketing:hardening && npm run test:ticketing:rotation && npm run test:ticketing:settings && npm run test:ticketing:order-operations && npm run test:ticketing:support && npm run test:ticketing:engagement && npm run test:ticketing:rsvp && npm run test:ticketing:free && npm run test:ticketing:rules && npm run test:rewards && npm run test:app-review && npm run test:account-deletion && npm run test:ci:browser"
+          BROWSER_SUITES: ${{ matrix.suites }}
+        run: npx --yes firebase-tools@15.32.1 emulators:exec --project demo-pluto-ticketing --config firebase.ticketing-test.json --only auth,firestore,storage "npm run test:ci:browser -- --suites=$BROWSER_SUITES"
       - name: Keep browser failure evidence
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: browser-failure-${{ github.run_id }}-${{ github.run_attempt }}
+          name: browser-failure-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: tmp/*.png
           if-no-files-found: ignore
           retention-days: 7
+  summary:
+    # Keeps the status name that the main branch ruleset requires, and passes
+    # only when the application job and every browser shard passed.
+    name: Application, rules and browser checks
+    if: ${{ always() }}
+    needs: [application, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every validation job
+        env:
+          APPLICATION: ${{ needs.application.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          echo "application=$APPLICATION browser=$BROWSER"
+          test "$APPLICATION" = success && test "$BROWSER" = success

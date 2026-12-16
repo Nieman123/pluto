@@ -1,12 +1,14 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../festival_visibility.dart';
 import '../app_review_banner.dart';
 import '../background/pluto_background.dart';
+import '../festival/festival_session.dart';
 import '../nav_bar/nav_bar.dart';
 import '../theme/pluto_ui.dart';
 
@@ -29,9 +31,11 @@ enum SignedInAppTab {
     icon: Icons.card_giftcard_outlined,
     selectedIcon: Icons.card_giftcard,
   ),
-  manafest(
-    label: 'ManaFest',
-    route: '/manafest',
+  // Shown only when the person holds a ticket to, or follows, a live
+  // festival. Its label and route come from [FestivalSession].
+  festival(
+    label: 'Fest',
+    route: '/festival',
     icon: Icons.festival_outlined,
     selectedIcon: Icons.festival,
   ),
@@ -69,13 +73,19 @@ class SignedInAppShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The nav floats over the page: extendBody lets content scroll behind its
+    // blur, and Scaffold adds the nav's height to MediaQuery padding.bottom so
+    // pages can pad their scroll views with [plutoScrollBottomInset].
     return Scaffold(
       appBar: const NavBar(isDarkModeBtnVisible: true),
+      extendBody: true,
+      bottomNavigationBar: PlutoBottomNavigation(selectedTab: selectedTab),
       body: Stack(
         children: <Widget>[
           const PlutoBackground(),
           SafeArea(
             top: false,
+            bottom: false,
             child: Column(
               children: <Widget>[
                 AppReviewBanner(
@@ -93,7 +103,6 @@ class SignedInAppShell extends StatelessWidget {
                         ),
                       )),
                 ),
-                PlutoBottomNavigation(selectedTab: selectedTab),
               ],
             ),
           ),
@@ -152,6 +161,8 @@ extension SignedInAppTabX on SignedInAppTab {
   static SignedInAppTab fromPath(String path) {
     if (path.startsWith('/profile/') || path == '/delete-account')
       return SignedInAppTab.profile;
+    if (path == '/festival' || path.startsWith('/festival/'))
+      return SignedInAppTab.festival;
     return SignedInAppTab.values.firstWhere(
       (SignedInAppTab tab) => tab.route == path,
       orElse: () => SignedInAppTab.dashboard,
@@ -160,7 +171,7 @@ extension SignedInAppTabX on SignedInAppTab {
 
   double get maxContentWidth {
     switch (this) {
-      case SignedInAppTab.manafest:
+      case SignedInAppTab.festival:
         return 1080;
       case SignedInAppTab.dashboard:
       case SignedInAppTab.rewards:
@@ -175,44 +186,77 @@ class PlutoBottomNavigation extends StatelessWidget {
   const PlutoBottomNavigation({
     super.key,
     required this.selectedTab,
+    this.festivals,
   });
-
-  static const List<SignedInAppTab> _tabs = <SignedInAppTab>[
-    SignedInAppTab.dashboard,
-    SignedInAppTab.rewards,
-    SignedInAppTab.tickets,
-    if (manaFestUiEnabled) SignedInAppTab.manafest,
-    SignedInAppTab.profile,
-  ];
 
   final SignedInAppTab selectedTab;
 
+  /// Festival state to read; defaults to [FestivalSession.instance].
+  final ValueListenable<FestivalSessionState>? festivals;
+
   @override
   Widget build(BuildContext context) {
+    return ValueListenableBuilder<FestivalSessionState>(
+      valueListenable: festivals ?? FestivalSession.instance,
+      builder: (BuildContext context, FestivalSessionState state, _) {
+        final List<FestivalEntry> pinned = state.navEntries;
+        final List<SignedInAppTab> tabs = <SignedInAppTab>[
+          SignedInAppTab.dashboard,
+          SignedInAppTab.rewards,
+          SignedInAppTab.tickets,
+          if (pinned.isNotEmpty || selectedTab == SignedInAppTab.festival)
+            SignedInAppTab.festival,
+          SignedInAppTab.profile,
+        ];
+        final String festivalLabel =
+            pinned.length == 1 ? pinned.single.festival.shortName : 'Fest';
+        final String festivalRoute = pinned.length == 1
+            ? '/festival/${pinned.single.festival.slug}'
+            : '/festival';
+        return _buildBar(
+          context,
+          tabs: tabs,
+          labelFor: (SignedInAppTab tab) =>
+              tab == SignedInAppTab.festival ? festivalLabel : tab.label,
+          routeFor: (SignedInAppTab tab) =>
+              tab == SignedInAppTab.festival ? festivalRoute : tab.route,
+        );
+      },
+    );
+  }
+
+  Widget _buildBar(
+    BuildContext context, {
+    required List<SignedInAppTab> tabs,
+    required String Function(SignedInAppTab) labelFor,
+    required String Function(SignedInAppTab) routeFor,
+  }) {
     const Color navTextColor = PlutoColors.lilac;
     final Color selectedColor = Colors.white.withValues(alpha: 0.96);
     final Color unselectedColor = Colors.white.withValues(alpha: 0.72);
-    final int selectedIndex = _tabs.indexOf(selectedTab);
+    final int selectedIndex = tabs.indexOf(selectedTab);
 
     return SafeArea(
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        // heightFactor keeps the bar its own height inside
+        // Scaffold.bottomNavigationBar instead of filling the screen.
         child: Center(
+          heightFactor: 1,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 680),
-            child: Container(
-              clipBehavior: Clip.antiAlias,
+            // Frosted glass: content scrolls behind the nav and stays faintly
+            // visible through a translucent plum tint.
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(26),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: DecoratedBox(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(26),
-                color: const Color(0xFF21192C),
+                color: const Color(0xFF21192C).withValues(alpha: 0.72),
                 border: Border.all(color: const Color(0x44D4B2FF)),
-                boxShadow: const [
-                  BoxShadow(
-                      color: Color(0x33000000),
-                      blurRadius: 16,
-                      offset: Offset(0, 6))
-                ],
               ),
               child: NavigationBarTheme(
                 data: NavigationBarThemeData(
@@ -246,14 +290,18 @@ class PlutoBottomNavigation extends StatelessWidget {
                   indicatorColor: navTextColor.withValues(alpha: 0.28),
                   labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
                   onDestinationSelected: (int index) {
-                    final SignedInAppTab tab = _tabs[index];
-                    if (tab == selectedTab) {
+                    final SignedInAppTab tab = tabs[index];
+                    final String route = routeFor(tab);
+                    final GoRouter router = GoRouter.of(context);
+                    if (tab == selectedTab &&
+                        router.routeInformationProvider.value.uri.path ==
+                            route) {
                       return;
                     }
                     if (!kIsWeb) HapticFeedback.selectionClick();
-                    GoRouter.of(context).go(tab.route);
+                    router.go(route);
                   },
-                  destinations: _tabs
+                  destinations: tabs
                       .map(
                         (SignedInAppTab tab) => NavigationDestination(
                           icon: Icon(tab.icon),
@@ -264,10 +312,12 @@ class PlutoBottomNavigation extends StatelessWidget {
                                 : const Duration(milliseconds: 180),
                             child: Icon(tab.selectedIcon),
                           ),
-                          label: tab.label,
+                          label: labelFor(tab),
                         ),
                       )
                       .toList(),
+                ),
+              ),
                 ),
               ),
             ),

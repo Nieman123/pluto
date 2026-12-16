@@ -51,7 +51,8 @@
     "ticketing:webhooks": "node scripts/ticketing/webhook-listener.mjs",
     "test:waiver:rules": "node --test test/waiver-rules.test.mjs",
     "test:waiver:browser": "node scripts/waiver/browser-test.cjs",
-    "preview:waiver": "node scripts/waiver/preview.mjs"
+    "preview:waiver": "node scripts/waiver/preview.mjs",
+    "test:festival:rules": "node --test test/festival-rules.test.mjs"
   },
   "dependencies": {
     "@zxing/browser": "0.1.5",

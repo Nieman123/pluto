@@ -7,9 +7,11 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'current_events_repository.dart';
-import 'festival_visibility.dart';
 import 'src/app_review_access.dart';
 import 'src/event_checkout_link.dart';
+import 'src/festival/festival_models.dart';
+import 'src/festival/festival_schedule.dart';
+import 'src/festival/festival_session.dart';
 import 'src/theme/pluto_ui.dart';
 import 'user_profile_repository.dart';
 
@@ -218,14 +220,24 @@ class SignedInHomePage extends StatelessWidget {
     );
   }
 
-  Widget _buildOverview(BuildContext context) {
-    if (!manaFestUiEnabled) {
+  /// The festival the person holds a ticket to (or follows), soonest first.
+  static FestivalEntry? _featuredFestival(FestivalSessionState state) {
+    final List<FestivalEntry> pinned = state.navEntries;
+    for (final FestivalEntry entry in pinned) {
+      if (entry.access.isHolder) return entry;
+    }
+    return pinned.isEmpty ? null : pinned.first;
+  }
+
+  Widget _buildOverview(BuildContext context, FestivalEntry? featured) {
+    if (featured == null) {
       return _buildPointsOverview(context);
     }
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final Widget countdown = _ManaFestCountdownPanel(
-          onOpenHub: () => context.go('/manafest'),
+        final Widget countdown = _FestivalCountdownPanel(
+          entry: featured,
+          onOpenHub: () => context.go('/festival/${featured.festival.slug}'),
         );
         final Widget points = _buildPointsOverview(context);
 
@@ -382,12 +394,17 @@ class SignedInHomePage extends StatelessWidget {
                                 icon: const Icon(Icons.north_east, size: 16),
                                 label: Text(event.actionLabel),
                               ),
-                            if (manaFestUiEnabled && event.isManaFest)
+                            if (FestivalSession.instance.value
+                                    .forEvent(event.id)
+                                case final FestivalEntry fest)
                               OutlinedButton.icon(
-                                onPressed: () => context.go('/manafest'),
+                                onPressed: () => context
+                                    .go('/festival/${fest.festival.slug}'),
                                 icon: const Icon(Icons.festival_outlined,
                                     size: 18),
-                                label: const Text('Festival Hub'),
+                                label: Text(fest.access.isHolder
+                                    ? 'Festival hub'
+                                    : 'Preview the festival'),
                               ),
                           ]),
                         ])),
@@ -423,9 +440,7 @@ class SignedInHomePage extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         const Text(
-          manaFestUiEnabled
-              ? 'Other active events, drops, and gatherings beyond ManaFest.'
-              : 'Upcoming events, drops, and gatherings from Pluto.',
+          'Upcoming events, drops, and gatherings from Pluto.',
           style: TextStyle(
             color: _DashboardColors.muted,
             fontSize: 14,
@@ -459,9 +474,8 @@ class SignedInHomePage extends StatelessWidget {
               return const _DashboardEmptyState(
                 icon: Icons.nights_stay_outlined,
                 title: 'The next drop is being planned',
-                body: manaFestUiEnabled
-                    ? 'ManaFest is the main event for now. New Pluto gatherings will appear here when they go live.'
-                    : 'New Pluto gatherings will appear here when they go live. Stay tuned.',
+                body:
+                    'New Pluto gatherings will appear here when they go live. Stay tuned.',
               );
             }
 
@@ -483,26 +497,31 @@ class SignedInHomePage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Theme(
       data: _pageTheme(context),
-      child: LayoutBuilder(
+      child: ValueListenableBuilder<FestivalSessionState>(
+        valueListenable: FestivalSession.instance,
+        builder: (BuildContext context, FestivalSessionState festivals, _) =>
+            LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
           final bool isCompact = constraints.maxWidth < 600;
+          final FestivalEntry? featured = _featuredFestival(festivals);
           return ListView(
             padding: EdgeInsets.fromLTRB(
               isCompact ? 16 : 24,
               isCompact ? 16 : 24,
               isCompact ? 16 : 24,
-              28,
+              plutoScrollBottomInset(context, 28),
             ),
             children: <Widget>[
               PlutoEntrance(child: _buildGreetingHeader(context)),
               SizedBox(height: isCompact ? 20 : 26),
-              PlutoEntrance(child: _buildOverview(context)),
+              PlutoEntrance(child: _buildOverview(context, featured)),
               const SizedBox(height: 16),
               _buildQuickActions(context),
-              if (manaFestUiEnabled) ...<Widget>[
+              if (featured != null && featured.access.isHolder) ...<Widget>[
                 const SizedBox(height: 16),
                 _DashboardPrepBand(
-                  onOpenGuide: () => context.go('/manafest'),
+                  onOpenGuide: () =>
+                      context.go('/festival/${featured.festival.slug}'),
                   onScanQr: () => context.go('/scan-qr'),
                 ),
               ],
@@ -512,23 +531,24 @@ class SignedInHomePage extends StatelessWidget {
           );
         },
       ),
+      ),
     );
   }
 }
 
-class _ManaFestCountdownPanel extends StatefulWidget {
-  const _ManaFestCountdownPanel({required this.onOpenHub});
+class _FestivalCountdownPanel extends StatefulWidget {
+  const _FestivalCountdownPanel({required this.entry, required this.onOpenHub});
 
+  final FestivalEntry entry;
   final VoidCallback onOpenHub;
 
   @override
-  State<_ManaFestCountdownPanel> createState() =>
-      _ManaFestCountdownPanelState();
+  State<_FestivalCountdownPanel> createState() =>
+      _FestivalCountdownPanelState();
 }
 
-class _ManaFestCountdownPanelState extends State<_ManaFestCountdownPanel> {
-  static final DateTime _eventStart = DateTime(2026, 9, 18);
-  static final DateTime _eventEnd = DateTime(2026, 9, 21);
+class _FestivalCountdownPanelState extends State<_FestivalCountdownPanel> {
+  Festival get _festival => widget.entry.festival;
 
   late DateTime _now;
   Timer? _timer;
@@ -551,35 +571,45 @@ class _ManaFestCountdownPanelState extends State<_ManaFestCountdownPanel> {
   }
 
   Widget _buildCountdown() {
-    final bool isLive = !_now.isBefore(_eventStart) && _now.isBefore(_eventEnd);
-    final bool hasEnded = !_now.isBefore(_eventEnd);
+    final DateTime? start = _festival.startAt;
+    final bool isLive = _festival.isHappeningAt(_now);
+    final bool hasEnded = _festival.hasEndedAt(_now);
 
     if (isLive) {
-      return const _CountdownMessage(
+      return _CountdownMessage(
         icon: Icons.graphic_eq,
-        title: 'ManaFest is happening now',
+        title: '${_festival.shortName} is happening now',
         body: 'Open the festival hub for the latest schedule and updates.',
         color: _DashboardColors.green,
       );
     }
 
     if (hasEnded) {
-      return const _CountdownMessage(
+      return _CountdownMessage(
         icon: Icons.favorite_outline,
         title: 'Until next time',
-        body: 'Thanks for showing up and making ManaFest what it was.',
+        body:
+            'Thanks for showing up and making ${_festival.shortName} what it was.',
         color: _DashboardColors.rose,
       );
     }
 
-    final Duration remaining = _eventStart.difference(_now);
+    if (start == null) {
+      return const _CountdownMessage(
+        icon: Icons.event_outlined,
+        title: 'Dates coming soon',
+        body: 'The countdown starts as soon as the dates are announced.',
+        color: _DashboardColors.purple,
+      );
+    }
+    final Duration remaining = start.difference(_now);
     final int days = remaining.inDays;
     final int hours = remaining.inHours.remainder(24);
     final int minutes = remaining.inMinutes.remainder(60);
 
     return Semantics(
       liveRegion: true,
-      label: '$days days, $hours hours, and $minutes minutes until ManaFest',
+      label: '$days days, $hours hours, and $minutes minutes until ${_festival.shortName}',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
@@ -615,18 +645,18 @@ class _ManaFestCountdownPanelState extends State<_ManaFestCountdownPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const Row(
+          Row(
             children: <Widget>[
               Icon(
                 Icons.festival_outlined,
-                color: _DashboardColors.orange,
+                color: _festival.accentColor,
                 size: 18,
               ),
-              SizedBox(width: 7),
+              const SizedBox(width: 7),
               Text(
-                'NEXT UP',
+                widget.entry.access.isHolder ? "YOU'RE GOING" : 'NEXT UP',
                 style: TextStyle(
-                  color: _DashboardColors.orange,
+                  color: _festival.accentColor,
                   fontSize: 11,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 1,
@@ -635,9 +665,9 @@ class _ManaFestCountdownPanelState extends State<_ManaFestCountdownPanel> {
             ],
           ),
           const SizedBox(height: 7),
-          const Text(
-            'ManaFest 2026',
-            style: TextStyle(
+          Text(
+            _festival.name,
+            style: const TextStyle(
               color: _DashboardColors.ink,
               fontSize: 29,
               fontWeight: FontWeight.w800,
@@ -645,25 +675,53 @@ class _ManaFestCountdownPanelState extends State<_ManaFestCountdownPanel> {
             ),
           ),
           const SizedBox(height: 10),
-          const _DashboardMeta(
+          _DashboardMeta(
             icon: Icons.calendar_today_outlined,
-            label: 'September 18-20, 2026',
+            label: festivalDateRange(_festival.startAt, _festival.endAt),
           ),
-          const SizedBox(height: 7),
-          const _DashboardMeta(
-            icon: Icons.location_on_outlined,
-            label: 'Three Creeks Campground, Anderson, SC',
-          ),
+          if (_festival.locationLabel.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 7),
+            _DashboardMeta(
+              icon: Icons.location_on_outlined,
+              label: _festival.locationLabel,
+            ),
+          ],
           const SizedBox(height: 18),
           _buildCountdown(),
           const SizedBox(height: 18),
           ElevatedButton.icon(
             onPressed: widget.onOpenHub,
             icon: const Icon(Icons.arrow_forward, size: 18),
-            label: const Text('Open Festival Hub'),
+            label: Text(widget.entry.access.isHolder
+                ? 'Open festival hub'
+                : 'Preview the festival'),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildArt() {
+    final Widget fallback = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[
+            _festival.accentColor.withValues(alpha: 0.55),
+            const Color(0xFF241B30),
+          ],
+        ),
+      ),
+      child: const Center(
+        child: Icon(Icons.festival, size: 56, color: Color(0xCCF7F1FA)),
+      ),
+    );
+    if (_festival.heroImageUrl.isEmpty) return fallback;
+    return Image.network(
+      _festival.heroImageUrl,
+      fit: BoxFit.cover,
+      errorBuilder: (_, __, ___) => fallback,
     );
   }
 
@@ -674,7 +732,7 @@ class _ManaFestCountdownPanelState extends State<_ManaFestCountdownPanel> {
         color: _DashboardColors.surfaceStrong,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: _DashboardColors.orange.withValues(alpha: 0.25),
+          color: _festival.accentColor.withValues(alpha: 0.25),
         ),
       ),
       clipBehavior: Clip.antiAlias,
@@ -686,11 +744,7 @@ class _ManaFestCountdownPanelState extends State<_ManaFestCountdownPanel> {
               children: <Widget>[
                 SizedBox(
                   height: 154,
-                  child: Image.asset(
-                    'assets/events/Mana-Fest-2026-Flyer-half.webp',
-                    fit: BoxFit.cover,
-                    alignment: const Alignment(0, -0.48),
-                  ),
+                  child: _buildArt(),
                 ),
                 _buildContent(),
               ],
@@ -705,10 +759,7 @@ class _ManaFestCountdownPanelState extends State<_ManaFestCountdownPanel> {
                 Expanded(child: _buildContent()),
                 SizedBox(
                   width: 205,
-                  child: Image.asset(
-                    'assets/events/Mana-Fest-2026-Flyer-half.webp',
-                    fit: BoxFit.cover,
-                  ),
+                  child: _buildArt(),
                 ),
               ],
             ),

@@ -387,7 +387,8 @@ class _ItemShopPageState extends State<ItemShopPage> {
       builder: (BuildContext context, BoxConstraints constraints) {
         if (constraints.maxWidth < 1100) {
           return ListView(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.fromLTRB(
+                16, 16, 16, plutoScrollBottomInset(context)),
             children: <Widget>[
               _buildPointsSummaryCard(profile),
               const SizedBox(height: 14),
@@ -397,13 +398,15 @@ class _ItemShopPageState extends State<ItemShopPage> {
         }
 
         return Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Expanded(
                 flex: 4,
                 child: SingleChildScrollView(
+                  padding: EdgeInsets.only(
+                      bottom: plutoScrollBottomInset(context)),
                   child: _buildPointsSummaryCard(profile),
                 ),
               ),
@@ -411,6 +414,8 @@ class _ItemShopPageState extends State<ItemShopPage> {
               Expanded(
                 flex: 8,
                 child: SingleChildScrollView(
+                  padding: EdgeInsets.only(
+                      bottom: plutoScrollBottomInset(context)),
                   child: _buildShopCard(user: user, profile: profile),
                 ),
               ),

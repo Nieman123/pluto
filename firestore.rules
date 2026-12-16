@@ -31,6 +31,31 @@ service cloud.firestore {
           true;
     }
 
+    // Festival hubs: festivals/{festivalId} plus content subcollections.
+    // Public features are readable by anyone (signed out included) once the
+    // festival is live; holders-only features need festivalAccess, which the
+    // ticket access worker maintains.
+    function festivalData(festivalId) {
+      return get(/databases/$(database)/documents/festivals/$(festivalId)).data;
+    }
+
+    function festivalIsLive(festival) {
+      return festival.status == 'live' && request.time < festival.archiveAt;
+    }
+
+    function hasFestivalAccess(festivalId) {
+      return request.auth != null &&
+          exists(/databases/$(database)/documents/festivalAccess/$(festivalId + '_' + request.auth.uid));
+    }
+
+    function canReadFestivalFeature(festivalId, feature) {
+      let festival = festivalData(festivalId);
+      return festivalIsLive(festival) &&
+          festival.features[feature].published == true &&
+          (festival.features[feature].visibility == 'public' ||
+              hasFestivalAccess(festivalId));
+    }
+
     function personalProfileKeys() {
       return [
         'displayName',
@@ -187,6 +212,82 @@ service cloud.firestore {
               resource.data.isActive == true &&
               resource.data.isPublished == true);
       allow create, update, delete: if isAdmin();
+    }
+
+    match /festivals/{festivalId} {
+      allow read: if isAdmin() || resource.data.status == 'live';
+      allow create, update, delete: if isAdmin();
+
+      match /artists/{artistId} {
+        allow read: if isAdmin() ||
+            (resource.data.isPublished == true && canReadFestivalFeature(festivalId, 'lineup'));
+        allow write: if isAdmin();
+      }
+
+      match /stages/{stageId} {
+        allow read: if isAdmin() || canReadFestivalFeature(festivalId, 'schedule');
+        allow write: if isAdmin();
+      }
+
+      match /sets/{setId} {
+        allow read: if isAdmin() ||
+            (resource.data.isPublished == true && canReadFestivalFeature(festivalId, 'schedule'));
+        allow write: if isAdmin();
+      }
+
+      match /info/{sectionId} {
+        allow read: if isAdmin() ||
+            (resource.data.isPublished == true &&
+                canReadFestivalFeature(festivalId, 'info') &&
+                (resource.data.holdersOnly == false || hasFestivalAccess(festivalId)));
+        allow write: if isAdmin();
+      }
+
+      match /updates/{updateId} {
+        allow read: if isAdmin() ||
+            (resource.data.isPublished == true && canReadFestivalFeature(festivalId, 'updates'));
+        allow write: if isAdmin();
+      }
+
+      match /mapPins/{pinId} {
+        allow read: if isAdmin() ||
+            (resource.data.isPublished == true && canReadFestivalFeature(festivalId, 'map'));
+        allow write: if isAdmin();
+      }
+    }
+
+    // Written by the ticket access worker (source: ticket) or admins (manual).
+    match /festivalAccess/{accessId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create, update: if isAdmin() &&
+          accessId == request.resource.data.festivalId + '_' + request.resource.data.uid;
+      allow delete: if isAdmin();
+    }
+
+    // Previewers pin a live festival to their nav.
+    match /festivalFollows/{followId} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+      allow create: if signedIn() &&
+          request.resource.data.keys().hasOnly(['uid', 'festivalId', 'createdAt']) &&
+          request.resource.data.uid == request.auth.uid &&
+          followId == request.resource.data.festivalId + '_' + request.auth.uid &&
+          request.resource.data.createdAt == request.time &&
+          festivalData(request.resource.data.festivalId).status == 'live';
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+      allow update: if false;
+    }
+
+    // Personal "My schedule" stars.
+    match /festivalFavorites/{favoriteId} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+      allow create, update: if signedIn() &&
+          request.resource.data.keys().hasOnly(['uid', 'festivalId', 'setIds', 'updatedAt']) &&
+          request.resource.data.uid == request.auth.uid &&
+          favoriteId == request.resource.data.festivalId + '_' + request.auth.uid &&
+          request.resource.data.setIds is list &&
+          request.resource.data.setIds.size() <= 300 &&
+          request.resource.data.updatedAt == request.time;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
     }
 
     // Support collectionGroup('claims') analytics queries for admins.

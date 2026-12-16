@@ -23,6 +23,12 @@ flutter_ios_podfile_setup
 target 'Runner' do
   use_frameworks!
   flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
+  # Precompiled Firestore (FlutterFire's documented option): skips compiling
+  # Firestore's C++/gRPC sources, which took most of each iOS build. The tag
+  # follows the Firebase iOS SDK version pinned by firebase_core (its
+  # .symlinks entry exists once flutter_install_all_ios_pods has run).
+  require File.join(__dir__, '.symlinks', 'plugins', 'firebase_core', 'ios', 'firebase_sdk_version.rb')
+  pod 'FirebaseFirestore', :git => 'https://github.com/invertase/firestore-ios-sdk-frameworks.git', :tag => firebase_sdk_version!
   target 'RunnerTests' do
     inherit! :search_paths
   end

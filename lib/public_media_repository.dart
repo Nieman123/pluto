@@ -45,6 +45,16 @@ class PublicMediaRepository {
         directory: 'public/rentals/$rentalId', dataUrl: dataUrl);
   }
 
+  /// Festival hero art and artist photos (public, admin-only writes).
+  Future<PublicMediaUpload> uploadFestivalImage({
+    required String festivalId,
+    required String folder,
+    required String dataUrl,
+  }) {
+    return _uploadDataUrl(
+        directory: 'public/festivals/$festivalId/$folder', dataUrl: dataUrl);
+  }
+
   Future<PublicMediaUpload> _uploadDataUrl({
     required String directory,
     required String dataUrl,
