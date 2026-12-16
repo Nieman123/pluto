@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import 'manafest_content.dart';
 import 'public_media_repository.dart';
+import 'src/festival/festival_demo_content.dart';
 import 'src/festival/festival_models.dart';
 import 'src/festival/festival_repository.dart';
 import 'src/festival/festival_schedule.dart';
@@ -305,7 +306,7 @@ class _SettingsTabState extends State<_SettingsTab> {
     final bool? confirmed = await _confirm(
       context,
       title: 'Import 2026 starter copy?',
-      body: 'Adds the 2026 guide sections, principles and "Things to do" as unpublished drafts in the Info tab. Venue details still say Three Creeks, so edit before publishing.',
+      body: 'Adds the 2026 guide sections, principles and "Things to do" as unpublished drafts in the Info tab. Venue details are set for Avalon in Westminster, SC.',
       action: 'Import',
     );
     if (confirmed != true) return;
@@ -330,6 +331,26 @@ class _SettingsTabState extends State<_SettingsTab> {
     setState(
       () => _message = 'Imported ${sections.length} draft info sections.',
     );
+  }
+
+  Future<void> _loadDemo() async {
+    final bool? confirmed = await _confirm(
+      context,
+      title: 'Load Manafest 2027 demo content?',
+      body: 'Adds Main and Grove stages, the 2026 poster lineup and a made-up Thursday night to Sunday morning schedule, then switches every Info section to Avalon and publishes it all. Staging only. Safe to run again.',
+      action: 'Load demo',
+    );
+    if (confirmed != true) return;
+    setState(() => _message = 'Loading demo content...');
+    try {
+      final String summary = await loadManaFestDemoContent(
+        widget.repository,
+        widget.festival,
+      );
+      if (mounted) setState(() => _message = summary);
+    } catch (error) {
+      if (mounted) setState(() => _message = 'Demo load failed: $error');
+    }
   }
 
   Future<void> _importLegacyArtists() async {
@@ -613,6 +634,12 @@ class _SettingsTabState extends State<_SettingsTab> {
                   icon: const Icon(Icons.queue_music),
                   label: const Text('Import 2026 artists'),
                 ),
+                if (plutoEnvironment == 'staging')
+                  FilledButton.tonalIcon(
+                    onPressed: _loadDemo,
+                    icon: const Icon(Icons.auto_awesome),
+                    label: const Text('Load 2027 demo lineup + schedule'),
+                  ),
               ],
             ),
           ],
