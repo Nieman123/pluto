@@ -130,3 +130,19 @@ jobs:
           path: tmp/*.png
           if-no-files-found: ignore
           retention-days: 7
+  summary:
+    # Keeps the status name that the main branch ruleset requires, and passes
+    # only when the application job and every browser shard passed.
+    name: Application, rules and browser checks
+    if: ${{ always() }}
+    needs: [application, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every validation job
+        env:
+          APPLICATION: ${{ needs.application.result }}
+          BROWSER: ${{ needs.browser.result }}
+        run: |
+          echo "application=$APPLICATION browser=$BROWSER"
+          test "$APPLICATION" = success && test "$BROWSER" = success
