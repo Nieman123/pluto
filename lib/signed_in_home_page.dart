@@ -743,7 +743,11 @@ class _FestivalCountdownPanelState extends State<_FestivalCountdownPanel> {
         if (!snapshot.hasData && !snapshot.hasError) return fallback;
         CurrentEvent? listing;
         for (final CurrentEvent event in snapshot.data ?? <CurrentEvent>[]) {
-          if (_festival.eventIds.contains(event.id)) {
+          // Ticketed events reach the feed as native-{publishedEvents id}.
+          final String eventId = event.id.startsWith('native-')
+              ? event.id.substring('native-'.length)
+              : event.id;
+          if (_festival.eventIds.contains(eventId)) {
             listing = event;
             break;
           }
