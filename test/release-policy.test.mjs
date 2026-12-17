@@ -165,6 +165,23 @@ test('release adds required indexes without forcing deletion of existing indexes
   assert.match(release, /if grep -q 'export const ticketingCheckoutExpiry'.*\r?\n\s+expiry_target=',functions:ticketingCheckoutExpiry'/);
 });
 
+test('release deploys every exported Cloud Function', async () => {
+  const release = await readFile('.github/workflows/release.yml', 'utf8');
+  const index = await readFile('functions/src/index.ts', 'utf8');
+  const exported = new Set();
+  for (const [, names] of index.matchAll(/export \{([^}]*)\} from/g)) {
+    for (const name of names.split(',')) exported.add(name.trim().split(/\s+as\s+/).pop());
+  }
+  for (const [, name] of index.matchAll(/export const (\w+)\s*=\s*on\w+\(/g)) exported.add(name);
+  exported.delete('');
+  assert.ok(exported.size > 10, 'found the function exports');
+  // Deployed only when present in the released revision (see expiry_target).
+  exported.delete('ticketingCheckoutExpiry');
+  for (const name of exported) {
+    assert.match(release, new RegExp(`functions:${name}[,"]`), `Release deploys ${name}`);
+  }
+});
+
 test('current and past events reach the server through Firebase Hosting and release probes', async () => {
   const config = JSON.parse(await readFile('firebase.json', 'utf8'));
   for (const path of ['/events', '/past-events']) {
