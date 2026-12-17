@@ -77,6 +77,7 @@ class FestivalRepository {
       'accentColor': '#FFB45C',
       'heroImageUrl': '',
       'mapImageUrl': '',
+      'satelliteImageUrl': '',
       'directionsUrl': '',
       'features': <String, dynamic>{
         for (final FestivalFeature f in FestivalFeature.values)

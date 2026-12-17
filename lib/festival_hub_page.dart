@@ -12,7 +12,9 @@ import 'src/festival/festival_map.dart';
 import 'src/festival/festival_models.dart';
 import 'src/festival/festival_repository.dart';
 import 'src/festival/festival_schedule.dart';
+import 'src/festival/festival_schedule_grid.dart';
 import 'src/festival/festival_session.dart';
+import 'src/festival/replay_stream.dart';
 import 'src/html_open_link.dart';
 import 'src/nav_bar/nav_bar.dart';
 import 'src/theme/pluto_ui.dart';
@@ -258,25 +260,27 @@ class _FestivalHubState extends State<_FestivalHub> {
     // Only subscribe to what the rules let this viewer read.
     if (_canRead(FestivalFeature.lineup) ||
         _canRead(FestivalFeature.schedule)) {
-      _artists = _repository.watchArtists(id, includeDrafts: drafts);
+      _artists = _replay(_repository.watchArtists(id, includeDrafts: drafts));
     }
     if (_canRead(FestivalFeature.schedule)) {
-      _sets = _repository.watchSets(id, includeDrafts: drafts);
-      _stages = _repository.watchStages(id);
+      _sets = _replay(_repository.watchSets(id, includeDrafts: drafts));
+      _stages = _replay(_repository.watchStages(id));
     }
     if (_canRead(FestivalFeature.info)) {
-      _info = _repository.watchInfo(id, access: _access);
+      _info = _replay(_repository.watchInfo(id, access: _access));
     }
     if (_canRead(FestivalFeature.updates)) {
-      _updates = _repository.watchUpdates(id, includeDrafts: drafts);
+      _updates = _replay(_repository.watchUpdates(id, includeDrafts: drafts));
     }
     if (_canRead(FestivalFeature.map)) {
-      _mapPins = _repository.watchMapPins(id, includeDrafts: drafts);
+      _mapPins = _replay(_repository.watchMapPins(id, includeDrafts: drafts));
     }
     _watchConnectivity();
     _saveImagesForOffline();
     if (widget.uid != null) {
-      _favorites = _repository.watchFavoriteSetIds(id, widget.uid!);
+      _favorites = _replay(
+        _repository.watchFavoriteSetIds(id, widget.uid!),
+      );
     }
     _clock = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() => _now = DateTime.now());
@@ -288,7 +292,22 @@ class _FestivalHubState extends State<_FestivalHub> {
     _clock?.cancel();
     _connectivity?.cancel();
     _prefetch?.cancel();
+    for (final ReplayStream<Object?> stream in _replays) {
+      stream.close();
+    }
     super.dispose();
+  }
+
+  final List<ReplayStream<Object?>> _replays = <ReplayStream<Object?>>[];
+
+  /// One Firestore listener per collection for the hub's lifetime. Sections
+  /// come and go (and overlap while they cross-fade), so each new listener
+  /// must get the latest snapshot straight away instead of waiting for the
+  /// next change, which is what left tabs spinning.
+  Stream<T> _replay<T>(Stream<T> source) {
+    final ReplayStream<T> stream = ReplayStream<T>(source);
+    _replays.add(stream);
+    return stream;
   }
 
   /// Shows a quiet "offline" note; Firestore keeps serving saved content.
@@ -317,7 +336,10 @@ class _FestivalHubState extends State<_FestivalHub> {
     unawaited(
       prefetchFestivalImages(<String>[
         _festival.heroImageUrl,
-        if (_canRead(FestivalFeature.map)) _festival.mapImageUrl,
+        if (_canRead(FestivalFeature.map)) ...<String>[
+          _festival.mapImageUrl,
+          _festival.satelliteImageUrl,
+        ],
       ]),
     );
     final Stream<List<FestivalArtist>>? artists = _artists;
@@ -994,8 +1016,12 @@ class _FestivalHubState extends State<_FestivalHub> {
                       onToggleFavorite: _toggleFavorite,
                     );
                     if (_favorites == null) return schedule;
+                    final Stream<Set<String>> favorites = _favorites!;
                     return StreamBuilder<Set<String>>(
-                      stream: _favorites,
+                      stream: favorites,
+                      initialData: favorites is ReplayStream<Set<String>>
+                          ? favorites.latest
+                          : null,
                       builder:
                           (
                             BuildContext context,
@@ -1142,6 +1168,9 @@ class _ScheduleViewState extends State<_ScheduleView> {
   String? _stageId;
   bool _mineOnly = false;
 
+  /// Grid: stages across, time down. List: one row per set.
+  bool _grid = false;
+
   @override
   Widget build(BuildContext context) {
     final List<FestivalScheduleDay> allDays = groupSetsByDay(widget.sets);
@@ -1206,7 +1235,30 @@ class _ScheduleViewState extends State<_ScheduleView> {
         Wrap(
           spacing: 8,
           runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: <Widget>[
+            SegmentedButton<bool>(
+              showSelectedIcon: false,
+              style: SegmentedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                selectedBackgroundColor: widget.accent.withValues(alpha: 0.28),
+              ),
+              segments: const <ButtonSegment<bool>>[
+                ButtonSegment<bool>(
+                  value: false,
+                  icon: Icon(Icons.view_agenda_outlined, size: 18),
+                  label: Text('List'),
+                ),
+                ButtonSegment<bool>(
+                  value: true,
+                  icon: Icon(Icons.grid_view, size: 18),
+                  label: Text('Grid'),
+                ),
+              ],
+              selected: <bool>{_grid},
+              onSelectionChanged: (Set<bool> value) =>
+                  setState(() => _grid = value.first),
+            ),
             FilterChip(
               avatar: Icon(
                 _mineOnly ? Icons.star : Icons.star_border,
@@ -1268,7 +1320,48 @@ class _ScheduleViewState extends State<_ScheduleView> {
                 : 'Try another day or stage.',
           )
         else
-          PlutoSurface(
+          AnimatedSwitcher(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 240),
+            switchInCurve: Curves.easeOutCubic,
+            child: _grid
+                ? KeyedSubtree(
+                    key: ValueKey<String>('grid-${selected.day}'),
+                    child: _buildGrid(visible),
+                  )
+                : KeyedSubtree(
+                    key: ValueKey<String>('list-${selected.day}'),
+                    child: _buildList(visible),
+                  ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildGrid(List<FestivalSet> visible) {
+    final List<FestivalStage> stages = <FestivalStage>[
+      for (final FestivalStage stage in widget.stages)
+        if (_stageId == null || stage.id == _stageId) stage,
+    ];
+    return PlutoSurface(
+      padding: const EdgeInsets.fromLTRB(6, 8, 10, 14),
+      child: FestivalScheduleGrid(
+        sets: visible,
+        stages: stages,
+        titleOf: _title,
+        accent: widget.accent,
+        now: widget.now,
+        favorites: widget.favorites,
+        showDrafts: widget.showDrafts,
+        onToggleFavorite: (FestivalSet set) =>
+            widget.onToggleFavorite(set.id, widget.favorites),
+      ),
+    );
+  }
+
+  Widget _buildList(List<FestivalSet> visible) {
+    return PlutoSurface(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             child: Column(
               children: <Widget>[
@@ -1295,9 +1388,7 @@ class _ScheduleViewState extends State<_ScheduleView> {
                 ],
               ],
             ),
-          ),
-      ],
-    );
+          );
   }
 
   String _title(FestivalSet set) => _setTitle(set, widget.artists);
@@ -1574,8 +1665,10 @@ class _StreamSection<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final Stream<T> source = stream;
     return StreamBuilder<T>(
-      stream: stream,
+      stream: source,
+      initialData: source is ReplayStream<T> ? source.latest : null,
       builder: (BuildContext context, AsyncSnapshot<T> snapshot) {
         if (snapshot.hasError) {
           return const _EmptyPanel(
