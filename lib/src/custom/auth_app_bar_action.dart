@@ -2,6 +2,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../sign_out_hooks.dart';
+
 class AuthAppBarAction extends StatelessWidget {
   const AuthAppBarAction({
     Key? key,
@@ -12,6 +14,7 @@ class AuthAppBarAction extends StatelessWidget {
 
   Future<void> _handlePressed(BuildContext context, User? user) async {
     if (user != null) {
+      await runBeforeSignOut();
       await FirebaseAuth.instance.signOut();
       return;
     }

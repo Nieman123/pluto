@@ -16,6 +16,7 @@ import { androidLinkStatements } from './android-links';
 import { iosLinkAssociation } from './ios-links';
 export { accountDeletionWorker, accountDeletionMaintenance } from './account-deletion-workers';
 export { festivalTicketAccessWorker, festivalOrderAccessWorker, festivalAccessBackfillWorker } from './festival-access';
+export { festivalUpdatePushWorker, festivalSetReminderWorker } from './festival-push';
 import { legalRouter } from './legal-pages';
 export { ticketingFinancialWorker, ticketingFinancialBackfillWorker, ticketingMaintenance, ticketingCheckoutExpiry, ticketingWebhookWorker, ticketingEmailWorker, ticketingCampaignWorker, ticketingRecoveryRequestWorker, ticketingCommunicationMaintenance, ticketingEmailMaintenance, ticketingHealthMaintenance } from './ticketing/workers';
 import { normalizeRental, groupRentals, rentalContactEmail, type PublicRental } from './rentals-data';

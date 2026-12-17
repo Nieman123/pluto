@@ -94,3 +94,23 @@ test('people follow live festivals and keep their own schedule stars', async () 
   await assertFails(setDoc(doc(own, `festivalFavorites/${fid}_${visitor}`), { uid: visitor, festivalId: fid, setIds: Array.from({ length: 301 }, (_, i) => `s${i}`), updatedAt: serverTimestamp() }));
   await assertFails(getDoc(doc(other, `festivalFavorites/${fid}_${visitor}`)));
 });
+
+test('push tokens: people save their own device token, never read or take others', async () => {
+  const own = env.authenticatedContext(holder).firestore(), other = env.authenticatedContext(visitor).firestore();
+  const anon = env.unauthenticatedContext().firestore();
+  const token = `token-${run}-`.padEnd(64, 'x');
+  const key = `device-${run}`;
+  const row = uid => ({ uid, token, platform: 'android', updatedAt: serverTimestamp() });
+  await assertFails(setDoc(doc(anon, `pushTokens/${key}`), row('nobody')));
+  await assertFails(setDoc(doc(own, `pushTokens/${key}`), row(visitor)), 'cannot save as someone else');
+  await assertFails(setDoc(doc(own, `pushTokens/${key}`), { ...row(holder), platform: 'fridge' }));
+  await assertFails(setDoc(doc(own, `pushTokens/${key}`), { ...row(holder), extra: true }));
+  await assertSucceeds(setDoc(doc(own, `pushTokens/${key}`), row(holder)));
+  await assertSucceeds(getDoc(doc(own, `pushTokens/${key}`)));
+  await assertFails(getDoc(doc(other, `pushTokens/${key}`)));
+  await assertFails(getDocs(collection(other, 'pushTokens')));
+  await assertFails(deleteDoc(doc(other, `pushTokens/${key}`)));
+  // The next person to sign in on the same device takes the token over.
+  await assertSucceeds(setDoc(doc(other, `pushTokens/${key}`), row(visitor)));
+  await assertSucceeds(deleteDoc(doc(other, `pushTokens/${key}`)));
+});

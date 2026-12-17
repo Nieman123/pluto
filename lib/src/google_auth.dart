@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'sign_out_hooks.dart';
 import 'ticket_access_store.dart';
 import 'ticket_session_cleanup.dart';
 
@@ -66,6 +67,7 @@ Future<UserCredential> signInToPlutoWithGoogle(
 }
 
 Future<void> signOutOfPluto() async {
+  await runBeforeSignOut();
   await FirebaseAuth.instance.signOut();
   if (!kIsWeb) {
     for (final key in attendeeKeysToRemoveOnSignOut(ticketAccessKeys())) {

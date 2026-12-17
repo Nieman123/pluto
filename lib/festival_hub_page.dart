@@ -1,11 +1,14 @@
 import 'dart:async';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'src/background/pluto_background.dart';
 import 'src/event_checkout_link.dart';
+import 'src/festival/festival_image_cache.dart';
+import 'src/festival/festival_map.dart';
 import 'src/festival/festival_models.dart';
 import 'src/festival/festival_repository.dart';
 import 'src/festival/festival_schedule.dart';
@@ -168,13 +171,14 @@ class _FestivalPicker extends StatelessWidget {
 // -----------------------------------------------------------------------------
 // Hub
 
-enum _HubSection { overview, lineup, schedule, info, updates }
+enum _HubSection { overview, lineup, schedule, map, info, updates }
 
 extension on _HubSection {
   String get label => switch (this) {
     _HubSection.overview => 'Overview',
     _HubSection.lineup => 'Lineup',
     _HubSection.schedule => 'Schedule',
+    _HubSection.map => 'Map',
     _HubSection.info => 'Info',
     _HubSection.updates => 'Updates',
   };
@@ -183,6 +187,7 @@ extension on _HubSection {
     _HubSection.overview => Icons.festival_outlined,
     _HubSection.lineup => Icons.queue_music,
     _HubSection.schedule => Icons.schedule,
+    _HubSection.map => Icons.map_outlined,
     _HubSection.info => Icons.menu_book_outlined,
     _HubSection.updates => Icons.campaign_outlined,
   };
@@ -191,6 +196,7 @@ extension on _HubSection {
     _HubSection.overview => null,
     _HubSection.lineup => FestivalFeature.lineup,
     _HubSection.schedule => FestivalFeature.schedule,
+    _HubSection.map => FestivalFeature.map,
     _HubSection.info => FestivalFeature.info,
     _HubSection.updates => FestivalFeature.updates,
   };
@@ -221,7 +227,12 @@ class _FestivalHubState extends State<_FestivalHub> {
   // ignore: use_late_for_private_fields_and_variables
   Stream<List<FestivalInfoSection>>? _info;
   Stream<List<FestivalUpdate>>? _updates;
+  // ignore: use_late_for_private_fields_and_variables
+  Stream<List<FestivalMapPin>>? _mapPins;
   Stream<Set<String>>? _favorites;
+  StreamSubscription<List<ConnectivityResult>>? _connectivity;
+  StreamSubscription<List<FestivalArtist>>? _prefetch;
+  bool _offline = false;
 
   Festival get _festival => widget.entry.festival;
   FestivalAccessLevel get _access => widget.entry.access;
@@ -259,6 +270,11 @@ class _FestivalHubState extends State<_FestivalHub> {
     if (_canRead(FestivalFeature.updates)) {
       _updates = _repository.watchUpdates(id, includeDrafts: drafts);
     }
+    if (_canRead(FestivalFeature.map)) {
+      _mapPins = _repository.watchMapPins(id, includeDrafts: drafts);
+    }
+    _watchConnectivity();
+    _saveImagesForOffline();
     if (widget.uid != null) {
       _favorites = _repository.watchFavoriteSetIds(id, widget.uid!);
     }
@@ -270,7 +286,48 @@ class _FestivalHubState extends State<_FestivalHub> {
   @override
   void dispose() {
     _clock?.cancel();
+    _connectivity?.cancel();
+    _prefetch?.cancel();
     super.dispose();
+  }
+
+  /// Shows a quiet "offline" note; Firestore keeps serving saved content.
+  void _watchConnectivity() {
+    void apply(List<ConnectivityResult> results) {
+      final bool offline =
+          results.isNotEmpty &&
+          results.every((ConnectivityResult r) => r == ConnectivityResult.none);
+      if (mounted && offline != _offline) setState(() => _offline = offline);
+    }
+
+    try {
+      Connectivity().checkConnectivity().then(apply, onError: (_) {});
+      _connectivity = Connectivity().onConnectivityChanged.listen(
+        apply,
+        onError: (_) {},
+      );
+    } catch (_) {
+      // Connectivity isn't available in every environment (tests).
+    }
+  }
+
+  /// Saves the hero art, site map and artist photos to this device so the
+  /// hub still looks right with no signal at the venue.
+  void _saveImagesForOffline() {
+    unawaited(
+      prefetchFestivalImages(<String>[
+        _festival.heroImageUrl,
+        if (_canRead(FestivalFeature.map)) _festival.mapImageUrl,
+      ]),
+    );
+    final Stream<List<FestivalArtist>>? artists = _artists;
+    if (artists == null) return;
+    _prefetch = artists.listen((List<FestivalArtist> list) {
+      unawaited(
+        prefetchFestivalImages(list.map((FestivalArtist a) => a.imageUrl)),
+      );
+      _prefetch?.cancel();
+    }, onError: (_) {});
   }
 
   List<_HubSection> get _sections => <_HubSection>[
@@ -368,9 +425,42 @@ class _FestivalHubState extends State<_FestivalHub> {
                 onSelected: _select,
               ),
               const SizedBox(height: 16),
+              AnimatedSwitcher(
+                duration: _motion(context, 260),
+                child: _offline
+                    ? const Padding(
+                        padding: EdgeInsets.only(bottom: 12),
+                        child: _OfflineNote(),
+                      )
+                    : const SizedBox(width: double.infinity),
+              ),
               if (_isAdmin && section.feature != null)
                 _AdminDraftNote(festival: _festival, feature: section.feature!),
-              _buildSection(context, section),
+              AnimatedSwitcher(
+                duration: _motion(context, 280),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (Widget child, Animation<double> animation) =>
+                    FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                          begin: const Offset(0, .025),
+                          end: Offset.zero,
+                        ).animate(animation),
+                        child: child,
+                      ),
+                    ),
+                layoutBuilder: (Widget? current, List<Widget> previous) =>
+                    Stack(
+                      alignment: Alignment.topCenter,
+                      children: <Widget>[...previous, ?current],
+                    ),
+                child: KeyedSubtree(
+                  key: ValueKey<_HubSection>(section),
+                  child: _buildSection(context, section),
+                ),
+              ),
             ],
           );
         },
@@ -401,11 +491,15 @@ class _FestivalHubState extends State<_FestivalHub> {
           if (_festival.heroImageUrl.isNotEmpty)
             SizedBox(
               height: 170,
-              child: Image.network(
-                _festival.heroImageUrl,
-                fit: BoxFit.cover,
-                semanticLabel: '${_festival.name} artwork',
-                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              child: Hero(
+                tag: 'festival-hero-${_festival.id}',
+                child: Image(
+                  image: festivalImage(_festival.heroImageUrl),
+                  fit: BoxFit.cover,
+                  semanticLabel: '${_festival.name} artwork',
+                  frameBuilder: _fadeInFrame,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                ),
               ),
             ),
           Padding(
@@ -528,6 +622,7 @@ class _FestivalHubState extends State<_FestivalHub> {
       _HubSection.overview => _buildOverview(context),
       _HubSection.lineup => _buildLineup(context),
       _HubSection.schedule => _buildSchedule(context),
+      _HubSection.map => _buildMap(context),
       _HubSection.info => _buildInfo(context),
       _HubSection.updates => _buildUpdates(context),
     };
@@ -538,6 +633,7 @@ class _FestivalHubState extends State<_FestivalHub> {
       for (final FestivalFeature f in <FestivalFeature>[
         FestivalFeature.lineup,
         FestivalFeature.schedule,
+        FestivalFeature.map,
         FestivalFeature.info,
         FestivalFeature.updates,
       ])
@@ -743,14 +839,17 @@ class _FestivalHubState extends State<_FestivalHub> {
               spacing: gap,
               runSpacing: gap,
               children: <Widget>[
-                for (final FestivalArtist artist in artists)
+                for (int i = 0; i < artists.length; i++)
                   SizedBox(
                     width: width,
-                    child: _ArtistCard(
-                      artist: artist,
-                      accent: _accent,
-                      showDraft: _isAdmin && !artist.isPublished,
-                      onTap: () => _showArtist(context, artist),
+                    child: PlutoEntrance(
+                      delay: Duration(milliseconds: 35 * (i % 12)),
+                      child: _ArtistCard(
+                        artist: artists[i],
+                        accent: _accent,
+                        showDraft: _isAdmin && !artists[i].isPublished,
+                        onTap: () => _showArtist(context, artists[i]),
+                      ),
                     ),
                   ),
               ],
@@ -775,6 +874,24 @@ class _FestivalHubState extends State<_FestivalHub> {
             shrinkWrap: true,
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
             children: <Widget>[
+              if (artist.imageUrl.isNotEmpty) ...<Widget>[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(22),
+                  child: AspectRatio(
+                    aspectRatio: 16 / 10,
+                    child: Hero(
+                      tag: 'artist-${artist.id}',
+                      child: Image(
+                        image: festivalImage(artist.imageUrl),
+                        fit: BoxFit.cover,
+                        semanticLabel: artist.name,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
               Text(
                 artist.name,
                 style: const TextStyle(
@@ -898,6 +1015,50 @@ class _FestivalHubState extends State<_FestivalHub> {
                   },
                 ),
           ),
+    );
+  }
+
+  Widget _buildMap(BuildContext context) {
+    return _StreamSection<List<FestivalMapPin>>(
+      stream: _mapPins!,
+      builder: (List<FestivalMapPin> pins) {
+        Widget view(String? Function(FestivalMapPin)? describe) =>
+            FestivalMapView(
+              festival: _festival,
+              pins: pins,
+              describeStage: describe,
+            );
+        if (_sets == null || _stages == null) return view(null);
+        // Stage pins say what's on there now, matched by stage name.
+        return _StreamSection<List<FestivalStage>>(
+          stream: _stages!,
+          builder: (List<FestivalStage> stages) =>
+              _StreamSection<List<FestivalSet>>(
+                stream: _sets!,
+                builder: (List<FestivalSet> sets) =>
+                    view((FestivalMapPin pin) {
+                      final FestivalStage? stage = stages
+                          .where(
+                            (FestivalStage s) =>
+                                s.name.toLowerCase() == pin.title.toLowerCase(),
+                          )
+                          .firstOrNull;
+                      if (stage == null) return null;
+                      final FestivalNowPlaying playing = nowPlaying(sets, _now);
+                      final FestivalSet? on = playing.onNow
+                          .where((FestivalSet s) => s.stageId == stage.id)
+                          .firstOrNull;
+                      if (on != null) return 'On now: ${on.title}';
+                      final FestivalSet? next = playing.upNext
+                          .where((FestivalSet s) => s.stageId == stage.id)
+                          .firstOrNull;
+                      return next == null
+                          ? null
+                          : 'Up next: ${next.title} at ${festivalTimeLabel(next.startAt!)}';
+                    }),
+              ),
+        );
+      },
     );
   }
 
@@ -1584,11 +1745,15 @@ class _ArtistCard extends StatelessWidget {
               aspectRatio: 1,
               child: artist.imageUrl.isEmpty
                   ? placeholder
-                  : Image.network(
-                      artist.imageUrl,
-                      fit: BoxFit.cover,
-                      semanticLabel: artist.name,
-                      errorBuilder: (_, __, ___) => placeholder,
+                  : Hero(
+                      tag: 'artist-${artist.id}',
+                      child: Image(
+                        image: festivalImage(artist.imageUrl),
+                        fit: BoxFit.cover,
+                        semanticLabel: artist.name,
+                        frameBuilder: _fadeInFrame,
+                        errorBuilder: (_, __, ___) => placeholder,
+                      ),
                     ),
             ),
             Padding(
@@ -2056,4 +2221,55 @@ class _Meta extends StatelessWidget {
       ],
     );
   }
+}
+
+Duration _motion(BuildContext context, int milliseconds) =>
+    MediaQuery.disableAnimationsOf(context)
+    ? Duration.zero
+    : Duration(milliseconds: milliseconds);
+
+/// Network and cached images fade in instead of popping.
+Widget _fadeInFrame(
+  BuildContext context,
+  Widget child,
+  int? frame,
+  bool wasSynchronouslyLoaded,
+) {
+  if (wasSynchronouslyLoaded) return child;
+  return AnimatedOpacity(
+    opacity: frame == null ? 0 : 1,
+    duration: _motion(context, 320),
+    curve: Curves.easeOut,
+    child: child,
+  );
+}
+
+class _OfflineNote extends StatelessWidget {
+  const _OfflineNote();
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: PlutoColors.lilac.withValues(alpha: .12),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: PlutoColors.lilac.withValues(alpha: .3)),
+      ),
+      child: const Row(
+        children: <Widget>[
+          Icon(Icons.cloud_off_outlined, size: 20, color: PlutoColors.lilac),
+          SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'You’re offline. Showing what’s saved on this phone; it updates '
+              'when you’re back in signal.',
+              style: TextStyle(color: PlutoColors.ink, height: 1.3),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }

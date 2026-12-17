@@ -17,17 +17,27 @@ abstract final class PlutoColors {
 /// One short entrance, never a looping effect. Rebuilds retain the animation's
 /// state, and the OS reduced-motion preference renders the final frame directly.
 class PlutoEntrance extends StatelessWidget {
-  const PlutoEntrance({super.key, required this.child, this.offset = 14});
+  const PlutoEntrance(
+      {super.key,
+      required this.child,
+      this.offset = 14,
+      this.delay = Duration.zero});
   final Widget child;
   final double offset;
+
+  /// Staggers items in a list; the entrance itself stays 420ms.
+  final Duration delay;
 
   @override
   Widget build(BuildContext context) {
     if (MediaQuery.disableAnimationsOf(context)) return child;
+    final total = delay + const Duration(milliseconds: 420);
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 420),
-      curve: Curves.easeOutCubic,
+      duration: total,
+      curve: Interval(
+          delay.inMicroseconds / total.inMicroseconds, 1,
+          curve: Curves.easeOutCubic),
       child: child,
       builder: (context, value, child) => Opacity(
         opacity: value,
