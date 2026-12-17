@@ -78,7 +78,8 @@ class NavBar extends StatelessWidget implements PreferredSizeWidget {
             ),
           ),
           const SizedBox(width: 8),
-          if (MediaQuery.sizeOf(context).width >= 380)
+          // The phone apps show the logo alone; the website keeps the name.
+          if (kIsWeb && MediaQuery.sizeOf(context).width >= 380)
             const Text('PLUTO',
                 style: TextStyle(
                     fontFamily: 'SourceCodePro',

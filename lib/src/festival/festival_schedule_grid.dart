@@ -95,6 +95,7 @@ class FestivalScheduleGrid extends StatelessWidget {
     required this.favorites,
     this.showDrafts = false,
     this.onToggleFavorite,
+    this.onOpenSet,
   });
 
   final List<FestivalSet> sets;
@@ -105,6 +106,9 @@ class FestivalScheduleGrid extends StatelessWidget {
   final Set<String> favorites;
   final bool showDrafts;
   final ValueChanged<FestivalSet>? onToggleFavorite;
+
+  /// Tapping a box: show who's playing and when.
+  final ValueChanged<FestivalSet>? onOpenSet;
 
   static const double pixelsPerMinute = 1.6;
   static const double timeColumn = 52;
@@ -236,7 +240,10 @@ class FestivalScheduleGrid extends StatelessWidget {
                               isDraft:
                                   showDrafts && !ordered[i].set.isPublished,
                               isFavorite: favorites.contains(ordered[i].set.id),
-                              onTap: onToggleFavorite == null
+                              onTap: onOpenSet == null
+                                  ? null
+                                  : () => onOpenSet!(ordered[i].set),
+                              onToggleFavorite: onToggleFavorite == null
                                   ? null
                                   : () => onToggleFavorite!(ordered[i].set),
                             ),
@@ -302,6 +309,7 @@ class _SetBox extends StatelessWidget {
     required this.isDraft,
     required this.isFavorite,
     this.onTap,
+    this.onToggleFavorite,
   });
 
   final FestivalSet set;
@@ -313,6 +321,7 @@ class _SetBox extends StatelessWidget {
   final bool isDraft;
   final bool isFavorite;
   final VoidCallback? onTap;
+  final VoidCallback? onToggleFavorite;
 
   @override
   Widget build(BuildContext context) {
@@ -320,25 +329,14 @@ class _SetBox extends StatelessWidget {
         ? Duration.zero
         : const Duration(milliseconds: 220);
     final Color edge = isLive ? accent : stage.color;
-    return Semantics(
-      button: onTap != null,
-      label:
-          '$title, ${stage.name}, ${festivalSetTimeRange(set)}'
-          '${isLive ? ', on now' : ''}${isFavorite ? ', starred' : ''}',
-      excludeSemantics: true,
-      child: AnimatedOpacity(
+    return AnimatedOpacity(
         duration: duration,
         opacity: isOver ? .5 : 1,
         child: Material(
           color: Colors.transparent,
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
-            onTap: onTap == null
-                ? null
-                : () {
-                    HapticFeedback.selectionClick();
-                    onTap!();
-                  },
+            onTap: onTap,
             child: AnimatedContainer(
               duration: duration,
               curve: Curves.easeOutCubic,
@@ -401,23 +399,49 @@ class _SetBox extends StatelessWidget {
                         ),
                       ),
                       Positioned(
-                        right: 0,
-                        top: 0,
-                        child: AnimatedSwitcher(
-                          duration: duration,
-                          transitionBuilder: (Widget child, Animation<double> a) =>
-                              ScaleTransition(
-                                scale: CurvedAnimation(
-                                  parent: a,
-                                  curve: Curves.easeOutBack,
+                        right: -6,
+                        top: -6,
+                        child: Semantics(
+                          button: onToggleFavorite != null,
+                          label: isFavorite
+                              ? 'Remove $title from my schedule'
+                              : 'Add $title to my schedule',
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: onToggleFavorite == null
+                                ? null
+                                : () {
+                                    HapticFeedback.selectionClick();
+                                    onToggleFavorite!();
+                                  },
+                            child: SizedBox(
+                              width: 36,
+                              height: 36,
+                              child: Center(
+                                child: AnimatedSwitcher(
+                                  duration: duration,
+                                  transitionBuilder:
+                                      (Widget child, Animation<double> a) =>
+                                          ScaleTransition(
+                                            scale: CurvedAnimation(
+                                              parent: a,
+                                              curve: Curves.easeOutBack,
+                                            ),
+                                            child: child,
+                                          ),
+                                  child: Icon(
+                                    isFavorite
+                                        ? Icons.star_rounded
+                                        : Icons.star_border_rounded,
+                                    key: ValueKey<bool>(isFavorite),
+                                    size: 20,
+                                    color: isFavorite
+                                        ? accent
+                                        : PlutoColors.muted,
+                                  ),
                                 ),
-                                child: child,
                               ),
-                          child: Icon(
-                            isFavorite ? Icons.star : Icons.star_border,
-                            key: ValueKey<bool>(isFavorite),
-                            size: 16,
-                            color: isFavorite ? accent : PlutoColors.muted,
+                            ),
                           ),
                         ),
                       ),
@@ -428,7 +452,6 @@ class _SetBox extends StatelessWidget {
             ),
           ),
         ),
-      ),
     );
   }
 }

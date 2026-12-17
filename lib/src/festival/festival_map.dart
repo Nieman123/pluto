@@ -114,9 +114,14 @@ class _FestivalMapViewState extends State<FestivalMapView> {
             ),
             child: LayoutBuilder(
               builder: (BuildContext context, BoxConstraints constraints) {
+                // Tall enough to really read the site: most of the screen
+                // on a phone, panning sideways for the rest of the map.
                 final double height = math.min(
-                  constraints.maxWidth / festivalPlaceholderMapAspect,
-                  MediaQuery.sizeOf(context).height * .62,
+                  math.max(
+                    constraints.maxWidth / festivalPlaceholderMapAspect,
+                    constraints.maxWidth * 1.3,
+                  ),
+                  math.max(320, MediaQuery.sizeOf(context).height * .74),
                 );
                 return SizedBox(
                   height: height,
@@ -245,7 +250,7 @@ class FestivalMapController extends ChangeNotifier {
   _FestivalMapCanvasState? _canvas;
 
   void zoomBy(double factor) => _canvas?._zoomBy(factor);
-  void reset() => _canvas?._animateTo(Matrix4.identity());
+  void reset() => _canvas?._reset();
   void focus(FestivalMapPin pin) => _canvas?._focus(pin);
 }
 
@@ -288,6 +293,8 @@ class _FestivalMapCanvasState extends State<FestivalMapCanvas>
   Animation<Matrix4>? _tween;
   double _aspect = festivalPlaceholderMapAspect;
   Size _viewport = Size.zero;
+  double _homeAspect = 0;
+  bool _placed = false;
   ImageStream? _stream;
   ImageStreamListener? _listener;
 
@@ -375,7 +382,7 @@ class _FestivalMapCanvasState extends State<FestivalMapCanvas>
   double get _scale => _transform.value.getMaxScaleOnAxis();
 
   void _zoomBy(double factor) {
-    final double scale = (_scale * factor).clamp(1.0, 5.0);
+    final double scale = (_scale * factor).clamp(_minScale, 5.0);
     final Offset center = _viewport.center(Offset.zero);
     // Keep the point under the middle of the view where it is.
     final Offset scene = _transform.toScene(center);
@@ -385,35 +392,75 @@ class _FestivalMapCanvasState extends State<FestivalMapCanvas>
   void _focus(FestivalMapPin pin) {
     final Size map = _mapSize(_viewport);
     final double scale = math.max(_scale, 2.4);
-    final Offset point =
-        _mapOrigin(_viewport, map) + Offset(pin.x * map.width, pin.y * map.height);
+    final Offset point = Offset(pin.x * map.width, pin.y * map.height);
     _animateTo(
       _clamp(scale, _viewport.center(Offset.zero) - point * scale),
     );
   }
 
-  /// Keeps the zoomed map covering the view, like InteractiveViewer does.
+  /// The opening view: the map fills the frame, centered.
+  Matrix4 get _home {
+    final Size map = _mapSize(_viewport);
+    return Matrix4.identity()..translateByDouble(
+      (_viewport.width - map.width) / 2,
+      (_viewport.height - map.height) / 2,
+      0,
+      1,
+    );
+  }
+
+  void _reset() => _animateTo(_home);
+
+  /// Pinching out can go as far as showing the whole map.
+  double get _minScale {
+    final Size map = _mapSize(_viewport);
+    if (map.isEmpty) return 1;
+    return math.min(
+      1,
+      math.min(_viewport.width / map.width, _viewport.height / map.height),
+    );
+  }
+
+  /// Room around the map so the whole of it can sit centered when zoomed
+  /// all the way out.
+  EdgeInsets get _margin {
+    final Size map = _mapSize(_viewport);
+    final double fit = _minScale;
+    return EdgeInsets.symmetric(
+      horizontal: math.max(0, (_viewport.width / fit - map.width) / 2),
+      vertical: math.max(0, (_viewport.height / fit - map.height) / 2),
+    );
+  }
+
+  /// Keeps the view inside the map plus its margin, like InteractiveViewer.
   Matrix4 _clamp(double scale, Offset translation) {
-    final double minX = _viewport.width - _viewport.width * scale;
-    final double minY = _viewport.height - _viewport.height * scale;
-    final double dx = translation.dx.clamp(minX, 0.0);
-    final double dy = translation.dy.clamp(minY, 0.0);
+    final Size map = _mapSize(_viewport);
+    final EdgeInsets margin = _margin;
+    double axis(double t, double view, double content, double m) {
+      final double low = view - (content + m) * scale;
+      final double high = m * scale;
+      if (low > high) return (view - content * scale) / 2;
+      return t.clamp(low, high);
+    }
+
     return Matrix4.identity()
-      ..translateByDouble(dx, dy, 0, 1)
+      ..translateByDouble(
+        axis(translation.dx, _viewport.width, map.width, margin.horizontal / 2),
+        axis(translation.dy, _viewport.height, map.height, margin.vertical / 2),
+        0,
+        1,
+      )
       ..scaleByDouble(scale, scale, 1, 1);
   }
 
+  /// The map covers the frame (no empty bands); the rest is a pan away.
   Size _mapSize(Size viewport) {
+    if (viewport.isEmpty) return Size.zero;
     if (viewport.width / viewport.height > _aspect) {
-      return Size(viewport.height * _aspect, viewport.height);
+      return Size(viewport.width, viewport.width / _aspect);
     }
-    return Size(viewport.width, viewport.width / _aspect);
+    return Size(viewport.height * _aspect, viewport.height);
   }
-
-  Offset _mapOrigin(Size viewport, Size map) => Offset(
-    (viewport.width - map.width) / 2,
-    (viewport.height - map.height) / 2,
-  );
 
   Widget _drawnMap() {
     final String url = widget.festival.mapImageUrl;
@@ -470,24 +517,42 @@ class _FestivalMapCanvasState extends State<FestivalMapCanvas>
     final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        _viewport = constraints.biggest;
+        final Size viewport = constraints.biggest;
+        final Size previous = _viewport;
+        _viewport = viewport;
         final Size map = _mapSize(_viewport);
-        final Offset origin = _mapOrigin(_viewport, map);
+        final double aspectKey = _aspect;
+        if (previous != viewport || _homeAspect != aspectKey) {
+          _homeAspect = aspectKey;
+          // Center the map once the frame's size is known.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            _transform.value = _home;
+            if (!_placed) setState(() => _placed = true);
+          });
+        }
+        const Offset origin = Offset.zero;
         return Semantics(
           label: 'Site map with ${widget.pins.length} places. '
               'The list below the map has the same places.',
-          child: InteractiveViewer(
+          child: ColoredBox(
+            color: const Color(0xFF151A16),
+            child: AnimatedOpacity(
+            opacity: _placed ? 1 : 0,
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 260),
+            child: InteractiveViewer(
             transformationController: _transform,
-            minScale: 1,
+            constrained: false,
+            minScale: _minScale,
             maxScale: 5,
+            boundaryMargin: _margin,
             child: SizedBox.fromSize(
-              size: _viewport,
+              size: map,
               child: Stack(
                 clipBehavior: Clip.none,
                 children: <Widget>[
-                  const Positioned.fill(
-                    child: ColoredBox(color: Color(0xFF151A16)),
-                  ),
                   Positioned(
                     left: origin.dx,
                     top: origin.dy,
@@ -549,6 +614,8 @@ class _FestivalMapCanvasState extends State<FestivalMapCanvas>
                 ],
               ),
             ),
+          ),
+          ),
           ),
         );
       },

@@ -265,7 +265,10 @@ class _MyAppState extends State<MyApp> {
                     child: _buildDeferredPage(
                       loadLibrary: festival_hub_page.loadLibrary,
                       builder: (BuildContext context) =>
-                          festival_hub_page.FestivalHubPage(slug: slug),
+                          festival_hub_page.FestivalHubPage(
+                        slug: slug,
+                        section: state.uri.queryParameters['section'],
+                      ),
                     ),
                   );
                 },
