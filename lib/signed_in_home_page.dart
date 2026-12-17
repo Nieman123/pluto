@@ -12,6 +12,7 @@ import 'src/event_checkout_link.dart';
 import 'src/festival/festival_models.dart';
 import 'src/festival/festival_schedule.dart';
 import 'src/festival/festival_session.dart';
+import 'src/native_environment.dart';
 import 'src/theme/pluto_ui.dart';
 import 'user_profile_repository.dart';
 
@@ -237,7 +238,6 @@ class SignedInHomePage extends StatelessWidget {
       builder: (BuildContext context, BoxConstraints constraints) {
         final Widget countdown = _FestivalCountdownPanel(
           entry: featured,
-          events: _upcomingEvents,
           onOpenHub: () => context.go('/festival/${featured.festival.slug}'),
         );
         final Widget points = _buildPointsOverview(context);
@@ -540,14 +540,10 @@ class SignedInHomePage extends StatelessWidget {
 class _FestivalCountdownPanel extends StatefulWidget {
   const _FestivalCountdownPanel({
     required this.entry,
-    required this.events,
     required this.onOpenHub,
   });
 
   final FestivalEntry entry;
-
-  /// The event listings; the festival's linked listing supplies the art.
-  final Stream<List<CurrentEvent>> events;
   final VoidCallback onOpenHub;
 
   @override
@@ -560,6 +556,31 @@ class _FestivalCountdownPanelState extends State<_FestivalCountdownPanel> {
 
   late DateTime _now;
   Timer? _timer;
+  late final Future<String?> _eventHero = _loadEventHero();
+
+  /// The hero image of the first linked event listing that has one.
+  Future<String?> _loadEventHero() async {
+    for (final String id in _festival.eventIds) {
+      try {
+        final DocumentSnapshot<Map<String, dynamic>> doc =
+            await FirebaseFirestore.instance
+                .collection('publishedEvents')
+                .doc(id)
+                .get();
+        final Map<String, dynamic>? data = doc.data();
+        final Object? hero = data?['hero'];
+        final Object? slug = data?['slug'];
+        if (hero is Map && hero['assetId'] is String && slug is String) {
+          return ticketingBaseUri()
+              .resolve('/events/$slug/media/${hero['assetId']}')
+              .toString();
+        }
+      } catch (_) {
+        // Fall back to the hub's own hero art.
+      }
+    }
+    return null;
+  }
 
   @override
   void initState() {
@@ -732,39 +753,21 @@ class _FestivalCountdownPanelState extends State<_FestivalCountdownPanel> {
             fit: BoxFit.cover,
             errorBuilder: (_, __, ___) => fallback,
           );
-    // Prefer the flyer from the linked event listing, so the card matches
-    // what people saw when they bought the ticket.
-    return StreamBuilder<List<CurrentEvent>>(
-      stream: widget.events,
-      builder: (BuildContext context,
-          AsyncSnapshot<List<CurrentEvent>> snapshot) {
-        // Hold the plain backdrop until listings load, so the art doesn't
-        // swap from the hero image to the flyer.
-        if (!snapshot.hasData && !snapshot.hasError) return fallback;
-        CurrentEvent? listing;
-        for (final CurrentEvent event in snapshot.data ?? <CurrentEvent>[]) {
-          // Ticketed events reach the feed as native-{publishedEvents id}.
-          final String eventId = event.id.startsWith('native-')
-              ? event.id.substring('native-'.length)
-              : event.id;
-          if (_festival.eventIds.contains(eventId)) {
-            listing = event;
-            break;
-          }
-        }
-        if (listing == null) return hero;
-        if (listing.flyerImageUrl.isNotEmpty) {
-          return Image.network(
-            listing.flyerImageUrl,
-            fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => hero,
-          );
-        }
-        final Uint8List? bytes = listing.flyerBytes;
-        if (bytes != null) {
-          return Image.memory(bytes, fit: BoxFit.cover);
-        }
-        return hero;
+    // Prefer the hero image from the linked event listing, so the card
+    // matches the event page people bought from.
+    return FutureBuilder<String?>(
+      future: _eventHero,
+      builder: (BuildContext context, AsyncSnapshot<String?> snapshot) {
+        // Hold the plain backdrop until the listing loads, so the art doesn't
+        // swap from one image to another.
+        if (snapshot.connectionState != ConnectionState.done) return fallback;
+        final String? url = snapshot.data;
+        if (url == null) return hero;
+        return Image.network(
+          url,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => hero,
+        );
       },
     );
   }

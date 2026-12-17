@@ -1239,6 +1239,8 @@ class _FestivalHubState extends State<_FestivalHub> {
       builder: (List<FestivalInfoSection> sections) => _InfoView(
         sections: sections,
         accent: _accent,
+        directionsUrl: _festival.directionsUrl,
+        placeName: _festival.locationLabel,
         showDrafts: _isAdmin,
         showHolderBadges: _access.isHolder,
       ),
@@ -1779,10 +1781,16 @@ class _InfoView extends StatefulWidget {
     required this.accent,
     required this.showDrafts,
     required this.showHolderBadges,
+    this.directionsUrl = '',
+    this.placeName = '',
   });
 
   final List<FestivalInfoSection> sections;
   final Color accent;
+
+  /// Shown as a Directions button under Getting there.
+  final String directionsUrl;
+  final String placeName;
   final bool showDrafts;
   final bool showHolderBadges;
 
@@ -1893,6 +1901,22 @@ class _InfoViewState extends State<_InfoView> {
               ],
             ),
           ),
+          if (category == FestivalInfoCategory.gettingThere &&
+              widget.directionsUrl.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () => htmlOpenLink(widget.directionsUrl),
+                icon: const Icon(Icons.directions),
+                label: Text(
+                  widget.placeName.isEmpty
+                      ? 'Get directions'
+                      : 'Get directions to ${widget.placeName}',
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
         ],
       ],

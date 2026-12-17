@@ -90,6 +90,7 @@ class Festival {
     required this.heroImageUrl,
     this.mapImageUrl = '',
     this.satelliteImageUrl = '',
+    this.mapAspect = 0,
     this.directionsUrl = '',
     required this.features,
   });
@@ -126,6 +127,9 @@ class Festival {
       heroImageUrl: _string(data['heroImageUrl']),
       mapImageUrl: _string(data['mapImageUrl']),
       satelliteImageUrl: _string(data['satelliteImageUrl']),
+      mapAspect: data['mapAspect'] is num
+          ? (data['mapAspect'] as num).toDouble()
+          : 0,
       directionsUrl: _string(data['directionsUrl']),
       features: <FestivalFeature, FestivalFeatureSettings>{
         for (final FestivalFeature f in FestivalFeature.values)
@@ -156,6 +160,11 @@ class Festival {
   /// map ([mapImageUrl]) can be toggled over it, so both must cover the
   /// same area.
   final String satelliteImageUrl;
+
+  /// Width / height of the map's base image, saved at upload (0 = unknown).
+  /// The web can show cross-origin images without reading their pixels, so
+  /// the shape can't always be measured in the browser.
+  final double mapAspect;
 
   /// Google Maps (or similar) link for getting to the venue.
   final String directionsUrl;

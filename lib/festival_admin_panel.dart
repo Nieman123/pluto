@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:file_picker/file_picker.dart';
@@ -1878,6 +1879,7 @@ Future<String?> _pickAndUpload(
   BuildContext context, {
   required String festivalId,
   required String folder,
+  ValueChanged<double>? onAspect,
 }) async {
   final FilePickerResult? result = await FilePicker.platform.pickFiles(
     type: FileType.custom,
@@ -1894,6 +1896,17 @@ Future<String?> _pickAndUpload(
       );
     }
     return null;
+  }
+  if (onAspect != null) {
+    try {
+      final ui.Codec codec = await ui.instantiateImageCodec(bytes);
+      final ui.Image image = (await codec.getNextFrame()).image;
+      if (image.height > 0) onAspect(image.width / image.height);
+      image.dispose();
+      codec.dispose();
+    } catch (_) {
+      // Unknown shape: the map measures it when it loads instead.
+    }
   }
   final String extension = (file.extension ?? 'jpg').toLowerCase();
   final String mimeType = switch (extension) {
@@ -1950,27 +1963,35 @@ class _MapTabState extends State<_MapTab> {
   }
 
   Future<void> _uploadMap() async {
+    double aspect = 0;
     final String? url = await _pickAndUpload(
       context,
       festivalId: widget.festival.id,
       folder: 'map',
+      onAspect: (double value) => aspect = value,
     );
     if (url == null) return;
     await widget.repository.saveFestival(widget.festival.id, <String, dynamic>{
       'mapImageUrl': url,
+      // The satellite photo sets the shape when there is one.
+      if (widget.festival.satelliteImageUrl.isEmpty && aspect > 0)
+        'mapAspect': aspect,
     });
     if (mounted) setState(() => _message = 'Map image saved.');
   }
 
   Future<void> _uploadSatellite() async {
+    double aspect = 0;
     final String? url = await _pickAndUpload(
       context,
       festivalId: widget.festival.id,
       folder: 'map',
+      onAspect: (double value) => aspect = value,
     );
     if (url == null) return;
     await widget.repository.saveFestival(widget.festival.id, <String, dynamic>{
       'satelliteImageUrl': url,
+      if (aspect > 0) 'mapAspect': aspect,
     });
     if (mounted) setState(() => _message = 'Satellite image saved.');
   }
@@ -1978,6 +1999,7 @@ class _MapTabState extends State<_MapTab> {
   Future<void> _removeSatellite() async {
     await widget.repository.saveFestival(widget.festival.id, <String, dynamic>{
       'satelliteImageUrl': '',
+      'mapAspect': 0,
     });
     if (mounted) setState(() => _message = 'Satellite image removed.');
   }
@@ -1985,6 +2007,7 @@ class _MapTabState extends State<_MapTab> {
   Future<void> _removeMap() async {
     await widget.repository.saveFestival(widget.festival.id, <String, dynamic>{
       'mapImageUrl': '',
+      if (widget.festival.satelliteImageUrl.isEmpty) 'mapAspect': 0,
     });
     if (mounted) setState(() => _message = 'Back to the placeholder map.');
   }

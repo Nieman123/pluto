@@ -191,3 +191,14 @@ test('current and past events reach the server through Firebase Hosting and rele
   const smoke = await readFile('scripts/release/smoke.mjs', 'utf8');
   assert.match(smoke, /'\/past-events'/, 'Release must check the deployed archive route');
 });
+
+test('release lets the web app read Storage images', async () => {
+  const release = await readFile('.github/workflows/release.yml', 'utf8');
+  assert.match(release, /node scripts\/release\/storage-cors\.mjs/);
+  const { storageCorsRules } = await import('../scripts/release/storage-cors.mjs');
+  const [rule] = storageCorsRules({ baseUrl: 'https://pluto.events/app', projectId: 'pluto-staging-92eb7' });
+  assert.deepEqual(rule.method, ['GET', 'HEAD']);
+  assert.ok(rule.origin.includes('https://pluto.events'));
+  assert.ok(rule.origin.includes('https://pluto-staging-92eb7.web.app'));
+  assert.ok(!rule.origin.includes('*'));
+});
