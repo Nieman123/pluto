@@ -320,7 +320,8 @@ class _FestivalMapCanvasState extends State<FestivalMapCanvas>
       oldWidget.controller?._canvas = null;
       widget.controller?._canvas = this;
     }
-    if (_baseUrl(oldWidget.festival) != _baseUrl(widget.festival)) {
+    if (_baseUrl(oldWidget.festival) != _baseUrl(widget.festival) ||
+        oldWidget.festival.mapAspect != widget.festival.mapAspect) {
       _resolveAspect();
     }
   }
@@ -339,11 +340,21 @@ class _FestivalMapCanvasState extends State<FestivalMapCanvas>
       _aspect = festivalPlaceholderMapAspect;
       return;
     }
+    if (widget.festival.mapAspect > 0) {
+      _aspect = widget.festival.mapAspect;
+      return;
+    }
     final ImageStream stream = festivalImage(
       url,
     ).resolve(createLocalImageConfiguration(context));
     _listener = ImageStreamListener((ImageInfo info, bool _) {
-      final double ratio = info.image.width / math.max(1, info.image.height);
+      final double ratio;
+      try {
+        ratio = info.image.width / math.max(1, info.image.height);
+      } catch (_) {
+        // A web <img> fallback has no readable pixels; keep the default.
+        return;
+      }
       if (mounted && (ratio - _aspect).abs() > .001) {
         setState(() => _aspect = ratio);
       }
