@@ -1941,6 +1941,7 @@ class _MapTabState extends State<_MapTab> {
   /// The pin that moves on the next tap, if any.
   String? _movingId;
   String _message = '';
+  bool _showOverlay = false;
 
   @override
   void dispose() {
@@ -1959,6 +1960,26 @@ class _MapTabState extends State<_MapTab> {
       'mapImageUrl': url,
     });
     if (mounted) setState(() => _message = 'Map image saved.');
+  }
+
+  Future<void> _uploadSatellite() async {
+    final String? url = await _pickAndUpload(
+      context,
+      festivalId: widget.festival.id,
+      folder: 'map',
+    );
+    if (url == null) return;
+    await widget.repository.saveFestival(widget.festival.id, <String, dynamic>{
+      'satelliteImageUrl': url,
+    });
+    if (mounted) setState(() => _message = 'Satellite image saved.');
+  }
+
+  Future<void> _removeSatellite() async {
+    await widget.repository.saveFestival(widget.festival.id, <String, dynamic>{
+      'satelliteImageUrl': '',
+    });
+    if (mounted) setState(() => _message = 'Satellite image removed.');
   }
 
   Future<void> _removeMap() async {
@@ -2035,19 +2056,33 @@ class _MapTabState extends State<_MapTab> {
             _Section(
               title: 'Site map',
               subtitle:
-                  'Upload the illustrated map (PNG, JPG or WebP, up to 5 MB). Until then the hub shows placeholder woods art. Tap the map to add a pin.',
+                  'The map opens on the satellite photo; people can switch the drawn map on over it. Crop both images to the same area and shape so they line up (PNG, JPG or WebP, up to 5 MB). Without a satellite photo the drawn map (or placeholder art) is shown alone. Tap the map to add a pin.',
               children: <Widget>[
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: <Widget>[
                     FilledButton.tonalIcon(
+                      onPressed: _uploadSatellite,
+                      icon: const Icon(Icons.satellite_alt_outlined),
+                      label: Text(
+                        festival.satelliteImageUrl.isEmpty
+                            ? 'Upload satellite image'
+                            : 'Replace satellite image',
+                      ),
+                    ),
+                    if (festival.satelliteImageUrl.isNotEmpty)
+                      TextButton(
+                        onPressed: _removeSatellite,
+                        child: const Text('Remove satellite'),
+                      ),
+                    FilledButton.tonalIcon(
                       onPressed: _uploadMap,
                       icon: const Icon(Icons.upload),
                       label: Text(
                         festival.mapImageUrl.isEmpty
-                            ? 'Upload map image'
-                            : 'Replace map image',
+                            ? 'Upload drawn map'
+                            : 'Replace drawn map',
                       ),
                     ),
                     if (festival.mapImageUrl.isNotEmpty)
@@ -2074,12 +2109,29 @@ class _MapTabState extends State<_MapTab> {
                   borderRadius: BorderRadius.circular(18),
                   child: AspectRatio(
                     aspectRatio: festivalPlaceholderMapAspect,
-                    child: FestivalMapCanvas(
-                      festival: festival,
-                      pins: pins,
-                      selectedId: _movingId,
-                      onPinTap: (FestivalMapPin pin) => _edit(pin: pin),
-                      onBackgroundTap: _tapMap,
+                    child: Stack(
+                      children: <Widget>[
+                        Positioned.fill(
+                          child: FestivalMapCanvas(
+                            festival: festival,
+                            pins: pins,
+                            selectedId: _movingId,
+                            showOverlay: _showOverlay,
+                            onPinTap: (FestivalMapPin pin) => _edit(pin: pin),
+                            onBackgroundTap: _tapMap,
+                          ),
+                        ),
+                        if (festival.satelliteImageUrl.isNotEmpty)
+                          Positioned(
+                            left: 10,
+                            top: 10,
+                            child: FestivalMapLayerToggle(
+                              showOverlay: _showOverlay,
+                              onChanged: (bool value) =>
+                                  setState(() => _showOverlay = value),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),

@@ -89,6 +89,7 @@ class Festival {
     required this.accentColor,
     required this.heroImageUrl,
     this.mapImageUrl = '',
+    this.satelliteImageUrl = '',
     this.directionsUrl = '',
     required this.features,
   });
@@ -124,6 +125,7 @@ class Festival {
       accentColor: parseFestivalColor(data['accentColor']),
       heroImageUrl: _string(data['heroImageUrl']),
       mapImageUrl: _string(data['mapImageUrl']),
+      satelliteImageUrl: _string(data['satelliteImageUrl']),
       directionsUrl: _string(data['directionsUrl']),
       features: <FestivalFeature, FestivalFeatureSettings>{
         for (final FestivalFeature f in FestivalFeature.values)
@@ -149,6 +151,11 @@ class Festival {
 
   /// Illustrated site map. Empty shows the built-in placeholder art.
   final String mapImageUrl;
+
+  /// Satellite photo of the site, the map's default base layer. The drawn
+  /// map ([mapImageUrl]) can be toggled over it, so both must cover the
+  /// same area.
+  final String satelliteImageUrl;
 
   /// Google Maps (or similar) link for getting to the venue.
   final String directionsUrl;

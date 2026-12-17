@@ -37,6 +37,9 @@ class _FestivalMapViewState extends State<FestivalMapView> {
   final Set<FestivalPinType> _hidden = <FestivalPinType>{};
   String? _selectedId;
 
+  /// Satellite first; the drawn map is an overlay people switch on.
+  bool _showOverlay = false;
+
   @override
   void dispose() {
     _controller.dispose();
@@ -129,6 +132,7 @@ class _FestivalMapViewState extends State<FestivalMapView> {
                             pin.id == _selectedId ? null : pin,
                           ),
                           onBackgroundTap: (_) => _select(null),
+                          showOverlay: _showOverlay,
                         ),
                       ),
                       Positioned(
@@ -136,6 +140,16 @@ class _FestivalMapViewState extends State<FestivalMapView> {
                         top: 10,
                         child: _ZoomControls(controller: _controller),
                       ),
+                      if (festival.satelliteImageUrl.isNotEmpty)
+                        Positioned(
+                          left: 10,
+                          top: 10,
+                          child: FestivalMapLayerToggle(
+                            showOverlay: _showOverlay,
+                            onChanged: (bool value) =>
+                                setState(() => _showOverlay = value),
+                          ),
+                        ),
                     ],
                   ),
                 );
@@ -245,11 +259,15 @@ class FestivalMapCanvas extends StatefulWidget {
     this.controller,
     this.onPinTap,
     this.onBackgroundTap,
+    this.showOverlay = false,
   });
 
   final Festival festival;
   final List<FestivalMapPin> pins;
   final String? selectedId;
+
+  /// With a satellite base, also shows the drawn map on top of it.
+  final bool showOverlay;
   final FestivalMapController? controller;
   final ValueChanged<FestivalMapPin>? onPinTap;
 
@@ -295,13 +313,20 @@ class _FestivalMapCanvasState extends State<FestivalMapCanvas>
       oldWidget.controller?._canvas = null;
       widget.controller?._canvas = this;
     }
-    if (oldWidget.festival.mapImageUrl != widget.festival.mapImageUrl) {
+    if (_baseUrl(oldWidget.festival) != _baseUrl(widget.festival)) {
       _resolveAspect();
     }
   }
 
+  /// The bottom layer: the satellite photo when there is one, else the
+  /// drawn map. Pins are placed as fractions of this layer.
+  static String _baseUrl(Festival festival) =>
+      festival.satelliteImageUrl.isNotEmpty
+      ? festival.satelliteImageUrl
+      : festival.mapImageUrl;
+
   void _resolveAspect() {
-    final String url = widget.festival.mapImageUrl;
+    final String url = _baseUrl(widget.festival);
     _stopListening();
     if (url.isEmpty) {
       _aspect = festivalPlaceholderMapAspect;
@@ -390,6 +415,56 @@ class _FestivalMapCanvasState extends State<FestivalMapCanvas>
     (viewport.height - map.height) / 2,
   );
 
+  Widget _drawnMap() {
+    final String url = widget.festival.mapImageUrl;
+    if (url.isEmpty) {
+      return const CustomPaint(painter: FestivalPlaceholderMapPainter());
+    }
+    return Image(
+      image: festivalImage(url),
+      fit: BoxFit.fill,
+      errorBuilder: (_, _, _) =>
+          const CustomPaint(painter: FestivalPlaceholderMapPainter()),
+    );
+  }
+
+  Widget _layers(bool reduceMotion) {
+    final String satellite = widget.festival.satelliteImageUrl;
+    if (satellite.isEmpty) return _drawnMap();
+    return Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        Image(
+          image: festivalImage(satellite),
+          fit: BoxFit.fill,
+          frameBuilder: (_, Widget child, int? frame, bool loadedSync) =>
+              AnimatedOpacity(
+                opacity: loadedSync || frame != null ? 1 : 0,
+                duration: reduceMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 300),
+                child: child,
+              ),
+          errorBuilder: (_, _, _) =>
+              const ColoredBox(color: Color(0xFF1D2A1F)),
+        ),
+        // The drawn map fades over the photo; it never takes taps.
+        IgnorePointer(
+          child: AnimatedOpacity(
+            opacity: widget.showOverlay ? .92 : 0,
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 320),
+            curve: Curves.easeOutCubic,
+            child: widget.festival.mapImageUrl.isEmpty && !widget.showOverlay
+                ? const SizedBox.shrink()
+                : _drawnMap(),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
@@ -428,17 +503,7 @@ class _FestivalMapCanvasState extends State<FestivalMapCanvas>
                                 (d.localPosition.dy / map.height).clamp(0, 1),
                               ),
                             ),
-                      child: widget.festival.mapImageUrl.isEmpty
-                          ? const CustomPaint(
-                              painter: FestivalPlaceholderMapPainter(),
-                            )
-                          : Image(
-                              image: festivalImage(widget.festival.mapImageUrl),
-                              fit: BoxFit.fill,
-                              errorBuilder: (_, _, _) => const CustomPaint(
-                                painter: FestivalPlaceholderMapPainter(),
-                              ),
-                            ),
+                      child: _layers(reduceMotion),
                     ),
                   ),
                   // Pins counter-scale so they stay finger-sized while zoomed.
@@ -859,4 +924,107 @@ class FestivalPlaceholderMapPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(FestivalPlaceholderMapPainter oldDelegate) => false;
+}
+
+/// Satellite / festival map switch shown on the map's corner.
+class FestivalMapLayerToggle extends StatelessWidget {
+  const FestivalMapLayerToggle({
+    super.key,
+    required this.showOverlay,
+    required this.onChanged,
+  });
+
+  final bool showOverlay;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: PlutoColors.background.withValues(alpha: .78),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: PlutoColors.lilac.withValues(alpha: .22)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            _LayerOption(
+              icon: Icons.satellite_alt_outlined,
+              label: 'Satellite',
+              selected: !showOverlay,
+              onTap: () => onChanged(false),
+            ),
+            _LayerOption(
+              icon: Icons.map_outlined,
+              label: 'Fest map',
+              selected: showOverlay,
+              onTap: () => onChanged(true),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LayerOption extends StatelessWidget {
+  const _LayerOption({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final Duration duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 220);
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: duration,
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected
+                ? PlutoColors.lilac.withValues(alpha: .28)
+                : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                icon,
+                size: 16,
+                color: selected ? Colors.white : PlutoColors.muted,
+              ),
+              const SizedBox(width: 6),
+              AnimatedDefaultTextStyle(
+                duration: duration,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? Colors.white : PlutoColors.muted,
+                ),
+                child: Text(label),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
