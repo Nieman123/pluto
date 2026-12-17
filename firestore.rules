@@ -278,6 +278,20 @@ service cloud.firestore {
     }
 
     // Personal "My schedule" stars.
+    // One doc per device: the app saves its push token for whoever is signed
+    // in on that device. Only the push workers read tokens server-side.
+    match /pushTokens/{tokenKey} {
+      allow read, delete: if signedIn() && resource.data.uid == request.auth.uid;
+      allow create, update: if signedIn() &&
+          request.resource.data.keys().hasOnly(['uid', 'token', 'platform', 'updatedAt']) &&
+          request.resource.data.uid == request.auth.uid &&
+          request.resource.data.token is string &&
+          request.resource.data.token.size() > 20 &&
+          request.resource.data.token.size() < 4096 &&
+          request.resource.data.platform in ['android', 'ios', 'web'] &&
+          request.resource.data.updatedAt == request.time;
+    }
+
     match /festivalFavorites/{favoriteId} {
       allow read: if signedIn() && resource.data.uid == request.auth.uid;
       allow create, update: if signedIn() &&

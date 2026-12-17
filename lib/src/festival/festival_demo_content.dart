@@ -29,6 +29,9 @@ String toAvalon(String text) {
   return out;
 }
 
+const String avalonDirectionsUrl =
+    'https://maps.app.goo.gl/j1baeKYewSDAtVh38';
+
 /// The 2026 poster lineup, headliners first.
 const List<String> manaFestDemoLineup = <String>[
   'Citron',
@@ -163,6 +166,44 @@ DateTime demoSetStart(DateTime thursday, DemoSet set) => DateTime(
   set.start % 100,
 );
 
+/// Demo pins laid out to match the placeholder map art: the paths from the
+/// gate lead to the main stage, the grove stage, camping and parking.
+class DemoPin {
+  const DemoPin(this.title, this.type, this.x, this.y, this.description);
+  final String title;
+  final FestivalPinType type;
+  final double x;
+  final double y;
+  final String description;
+}
+
+const List<DemoPin> manaFestDemoPins = <DemoPin>[
+  DemoPin('Main Stage', FestivalPinType.stage, .5, .38,
+      'The big room under the lights. Headliners every night.'),
+  DemoPin('Grove Stage', FestivalPinType.stage, .78, .6,
+      'Tucked in the trees by the creek. Deeper cuts and sunrise sets.'),
+  DemoPin('Main gate', FestivalPinType.entrance, .5, .93,
+      'Wristbands, ticket scans and re-entry.'),
+  DemoPin('Info and lost and found', FestivalPinType.info, .58, .84,
+      'Questions, lost items and volunteer check-in.'),
+  DemoPin('Camping', FestivalPinType.camping, .2, .4,
+      'Tent camping. Quiet zone toward the back tree line.'),
+  DemoPin('Parking', FestivalPinType.parking, .24, .86,
+      'One car per ticket. Follow the volunteers.'),
+  DemoPin('Water refill', FestivalPinType.water, .66, .28,
+      'Free filtered water. Bring your own bottle.'),
+  DemoPin('Bathrooms', FestivalPinType.bathrooms, .34, .6,
+      'Flush trailers and showers.'),
+  DemoPin('Medical', FestivalPinType.medical, .42, .74,
+      'Staffed all weekend. Come by for anything, no judgment.'),
+  DemoPin('Bahn Gul', FestivalPinType.food, .62, .52,
+      'Food all weekend, late-night menu after midnight.'),
+  DemoPin('Kandi Coven', FestivalPinType.vendors, .36, .48,
+      'Kandi, art and festival goods.'),
+  DemoPin('Fire flow circle', FestivalPinType.art, .68, .72,
+      'Flow arts and fire spinning after dark.'),
+];
+
 /// Loads the demo stages, lineup and schedule (published), switches info
 /// copy to Avalon and publishes it. Safe to run twice: existing stages,
 /// artists and sets with the same name or title and start are reused.
@@ -262,6 +303,38 @@ Future<String> loadManaFestDemoContent(
     infoUpdated++;
   }
 
-  return 'Loaded 2 stages, $newArtists new artists, $newSets sets, and '
-      'switched $infoUpdated info sections to Avalon (all published).';
+  final Set<String> existingPins = <String>{
+    for (final FestivalMapPin p
+        in await repository.watchMapPins(id, includeDrafts: true).first)
+      p.title.toLowerCase(),
+  };
+  int newPins = 0;
+  for (int i = 0; i < manaFestDemoPins.length; i++) {
+    final DemoPin pin = manaFestDemoPins[i];
+    if (existingPins.contains(pin.title.toLowerCase())) continue;
+    await repository.saveContent(id, 'mapPins', null, <String, dynamic>{
+      'title': pin.title,
+      'type': pin.type.name,
+      'x': pin.x,
+      'y': pin.y,
+      'description': pin.description,
+      'isPublished': true,
+      'sortOrder': i * 10,
+    });
+    newPins++;
+  }
+  if (festival.directionsUrl.isEmpty) {
+    await repository.saveFestival(id, <String, dynamic>{
+      'directionsUrl': avalonDirectionsUrl,
+    });
+  }
+  await repository.saveFeature(
+    id,
+    FestivalFeature.map,
+    const FestivalFeatureSettings(published: true, holdersOnly: false),
+  );
+
+  return 'Loaded 2 stages, $newArtists new artists, $newSets sets, '
+      '$newPins map pins, and switched $infoUpdated info sections to Avalon '
+      '(all published).';
 }

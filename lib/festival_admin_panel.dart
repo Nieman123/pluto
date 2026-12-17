@@ -8,11 +8,13 @@ import 'package:go_router/go_router.dart';
 import 'manafest_content.dart';
 import 'public_media_repository.dart';
 import 'src/festival/festival_demo_content.dart';
+import 'src/festival/festival_map.dart';
 import 'src/festival/festival_models.dart';
 import 'src/festival/festival_repository.dart';
 import 'src/festival/festival_schedule.dart';
 import 'src/festival/festival_starter_content.dart';
 import 'src/native_environment.dart';
+import 'src/theme/pluto_ui.dart';
 import 'user_profile_repository.dart';
 
 /// Admin → Festivals: set up any number of festival hubs.
@@ -131,7 +133,7 @@ class _FestivalEditor extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 6,
+      length: 7,
       child: Column(
         children: <Widget>[
           const TabBar(
@@ -141,6 +143,7 @@ class _FestivalEditor extends StatelessWidget {
               Tab(text: 'Settings'),
               Tab(text: 'Lineup'),
               Tab(text: 'Schedule'),
+              Tab(text: 'Map'),
               Tab(text: 'Info'),
               Tab(text: 'Updates'),
               Tab(text: 'Access'),
@@ -152,6 +155,7 @@ class _FestivalEditor extends StatelessWidget {
                 _SettingsTab(festival: festival, repository: repository),
                 _LineupTab(festival: festival, repository: repository),
                 _ScheduleTab(festival: festival, repository: repository),
+                _MapTab(festival: festival, repository: repository),
                 _InfoTab(festival: festival, repository: repository),
                 _UpdatesTab(festival: festival, repository: repository),
                 _AccessTab(festival: festival, repository: repository),
@@ -605,9 +609,7 @@ class _SettingsTabState extends State<_SettingsTab> {
           title: 'Who sees what',
           subtitle: 'Published features appear in the hub. Public ones can be previewed by anyone, even without an account; holders-only ones unlock with a ticket. Changes save right away.',
           children: <Widget>[
-            for (final FestivalFeature feature in FestivalFeature.values.where(
-              (FestivalFeature f) => f != FestivalFeature.map,
-            ))
+            for (final FestivalFeature feature in FestivalFeature.values)
               _FeatureRow(
                 feature: feature,
                 settings: widget.festival.feature(feature),
@@ -1391,7 +1393,7 @@ class _UpdatesTab extends StatelessWidget {
       addLabel: 'Post update',
       onAdd: () => _edit(context),
       empty:
-          'No updates yet. Push notifications for updates arrive in Phase 3.',
+          'No updates yet. Turn on "Send as push" to notify phones when you publish.',
       itemBuilder: (FestivalUpdate u) => ListTile(
         leading: Icon(
           u.isUrgent ? Icons.priority_high : Icons.campaign_outlined,
@@ -1403,6 +1405,12 @@ class _UpdatesTab extends StatelessWidget {
               '${festivalShortDate(u.publishedAt!)} ${festivalTimeLabel(u.publishedAt!)}',
             if (u.isPinned) 'Pinned',
             if (u.isPublished) 'Published' else 'Draft',
+            if (u.pushSentAt != null)
+              'Push sent${u.pushRecipients == null ? '' : ' to ${u.pushRecipients} devices'}'
+            else if (u.sendPush && u.isPublished)
+              'Push sending'
+            else if (u.sendPush)
+              'Push when published',
           ].join(' · '),
         ),
         onTap: () => _edit(context, u),
@@ -1434,6 +1442,8 @@ class _UpdateDialogState extends State<_UpdateDialog> {
   late bool _urgent = widget.update?.isUrgent ?? false;
   late bool _pinned = widget.update?.isPinned ?? false;
   late bool _published = widget.update?.isPublished ?? true;
+  late bool _push = widget.update?.sendPush ?? false;
+  bool get _pushSent => widget.update?.pushSentAt != null;
 
   @override
   Widget build(BuildContext context) {
@@ -1447,6 +1457,7 @@ class _UpdateDialogState extends State<_UpdateDialog> {
               'isUrgent': _urgent,
               'isPinned': _pinned,
               'isPublished': _published,
+              if (!_pushSent) 'sendPush': _push,
               // First publish stamps the time shown to attendees.
               if (_published && widget.update?.publishedAt == null)
                 'publishedAt': DateTime.now(),
@@ -1472,6 +1483,17 @@ class _UpdateDialogState extends State<_UpdateDialog> {
           title: const Text('Published'),
           value: _published,
           onChanged: (bool v) => setState(() => _published = v),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Send as push notification'),
+          subtitle: Text(
+            _pushSent
+                ? 'Already sent. Edits won’t send it again.'
+                : 'Goes to ticket holders (and followers when Updates are public) the moment it’s published. Sent once.',
+          ),
+          value: _pushSent || _push,
+          onChanged: _pushSent ? null : (bool v) => setState(() => _push = v),
         ),
       ],
     );
@@ -1893,5 +1915,316 @@ Future<String?> _pickAndUpload(
           .showSnackBar(SnackBar(content: Text('Upload failed: $error')));
     }
     return null;
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Map
+
+class _MapTab extends StatefulWidget {
+  const _MapTab({required this.festival, required this.repository});
+
+  final Festival festival;
+  final FestivalRepository repository;
+
+  @override
+  State<_MapTab> createState() => _MapTabState();
+}
+
+class _MapTabState extends State<_MapTab> {
+  late final TextEditingController _directions = TextEditingController(
+    text: widget.festival.directionsUrl,
+  );
+  late final Stream<List<FestivalMapPin>> _pins = widget.repository
+      .watchMapPins(widget.festival.id, includeDrafts: true);
+
+  /// The pin that moves on the next tap, if any.
+  String? _movingId;
+  String _message = '';
+
+  @override
+  void dispose() {
+    _directions.dispose();
+    super.dispose();
+  }
+
+  Future<void> _uploadMap() async {
+    final String? url = await _pickAndUpload(
+      context,
+      festivalId: widget.festival.id,
+      folder: 'map',
+    );
+    if (url == null) return;
+    await widget.repository.saveFestival(widget.festival.id, <String, dynamic>{
+      'mapImageUrl': url,
+    });
+    if (mounted) setState(() => _message = 'Map image saved.');
+  }
+
+  Future<void> _removeMap() async {
+    await widget.repository.saveFestival(widget.festival.id, <String, dynamic>{
+      'mapImageUrl': '',
+    });
+    if (mounted) setState(() => _message = 'Back to the placeholder map.');
+  }
+
+  Future<void> _saveDirections() async {
+    final String url = _directions.text.trim();
+    if (url.isNotEmpty && !url.startsWith('https://')) {
+      setState(() => _message = 'Directions must be an https:// link.');
+      return;
+    }
+    await widget.repository.saveFestival(widget.festival.id, <String, dynamic>{
+      'directionsUrl': url,
+    });
+    if (mounted) setState(() => _message = 'Directions link saved.');
+  }
+
+  Future<void> _tapMap(Offset at) async {
+    final String? moving = _movingId;
+    if (moving != null) {
+      await widget.repository.saveContent(widget.festival.id, 'mapPins', moving,
+          <String, dynamic>{'x': at.dx, 'y': at.dy});
+      if (mounted) {
+        setState(() {
+          _movingId = null;
+          _message = 'Pin moved.';
+        });
+      }
+      return;
+    }
+    await _edit(at: at);
+  }
+
+  Future<void> _edit({FestivalMapPin? pin, Offset? at}) async {
+    final Map<String, dynamic>? result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (BuildContext context) => _PinDialog(pin: pin),
+    );
+    if (result == null) return;
+    await widget.repository.saveContent(
+      widget.festival.id,
+      'mapPins',
+      pin?.id,
+      <String, dynamic>{
+        ...result,
+        if (pin == null) ...<String, dynamic>{
+          'x': at?.dx ?? .5,
+          'y': at?.dy ?? .5,
+          'sortOrder': DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        },
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Festival festival = widget.festival;
+    return StreamBuilder<List<FestivalMapPin>>(
+      stream: _pins,
+      builder: (BuildContext context, AsyncSnapshot<List<FestivalMapPin>> snap) {
+        if (snap.hasError) return Center(child: Text('${snap.error}'));
+        final List<FestivalMapPin> pins = snap.data ?? const <FestivalMapPin>[];
+        FestivalMapPin? moving;
+        for (final FestivalMapPin p in pins) {
+          if (p.id == _movingId) moving = p;
+        }
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: <Widget>[
+            _Section(
+              title: 'Site map',
+              subtitle:
+                  'Upload the illustrated map (PNG, JPG or WebP, up to 5 MB). Until then the hub shows placeholder woods art. Tap the map to add a pin.',
+              children: <Widget>[
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    FilledButton.tonalIcon(
+                      onPressed: _uploadMap,
+                      icon: const Icon(Icons.upload),
+                      label: Text(
+                        festival.mapImageUrl.isEmpty
+                            ? 'Upload map image'
+                            : 'Replace map image',
+                      ),
+                    ),
+                    if (festival.mapImageUrl.isNotEmpty)
+                      TextButton(
+                        onPressed: _removeMap,
+                        child: const Text('Use placeholder'),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (moving != null)
+                  Card(
+                    color: PlutoColors.orange.withValues(alpha: .18),
+                    child: ListTile(
+                      leading: const Icon(Icons.open_with),
+                      title: Text('Tap the map to move "${moving.title}"'),
+                      trailing: TextButton(
+                        onPressed: () => setState(() => _movingId = null),
+                        child: const Text('Cancel'),
+                      ),
+                    ),
+                  ),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: AspectRatio(
+                    aspectRatio: festivalPlaceholderMapAspect,
+                    child: FestivalMapCanvas(
+                      festival: festival,
+                      pins: pins,
+                      selectedId: _movingId,
+                      onPinTap: (FestivalMapPin pin) => _edit(pin: pin),
+                      onBackgroundTap: _tapMap,
+                    ),
+                  ),
+                ),
+                if (_message.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 8),
+                  Text(_message),
+                ],
+              ],
+            ),
+            _Section(
+              title: 'Directions',
+              subtitle:
+                  'A Google Maps link shown under the map as "Directions to the venue".',
+              children: <Widget>[
+                TextField(
+                  controller: _directions,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    labelText: 'Directions link',
+                    hintText: 'https://maps.app.goo.gl/...',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton(
+                    onPressed: _saveDirections,
+                    child: const Text('Save link'),
+                  ),
+                ),
+              ],
+            ),
+            _Section(
+              title: 'Pins (${pins.length})',
+              children: <Widget>[
+                if (pins.isEmpty) const Text('No pins yet. Tap the map to add one.'),
+                for (final FestivalMapPin pin in pins)
+                  Card(
+                    child: ListTile(
+                      leading: Icon(pin.type.icon, color: pin.type.color),
+                      title: Text(pin.title),
+                      subtitle: Text(
+                        '${pin.type.label} · ${pin.isPublished ? 'Published' : 'Draft'}',
+                      ),
+                      onTap: () => _edit(pin: pin),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          IconButton(
+                            tooltip: 'Move on map',
+                            icon: const Icon(Icons.open_with),
+                            onPressed: () => setState(() => _movingId = pin.id),
+                          ),
+                          _DeleteButton(
+                            onDelete: () => widget.repository.deleteContent(
+                              festival.id,
+                              'mapPins',
+                              pin.id,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _PinDialog extends StatefulWidget {
+  const _PinDialog({this.pin});
+
+  final FestivalMapPin? pin;
+
+  @override
+  State<_PinDialog> createState() => _PinDialogState();
+}
+
+class _PinDialogState extends State<_PinDialog> {
+  late final TextEditingController _title = TextEditingController(
+    text: widget.pin?.title,
+  );
+  late final TextEditingController _description = TextEditingController(
+    text: widget.pin?.description,
+  );
+  late FestivalPinType _type = widget.pin?.type ?? FestivalPinType.stage;
+  late bool _published = widget.pin?.isPublished ?? true;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _description.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _FormDialog(
+      title: widget.pin == null ? 'New pin' : 'Edit pin',
+      onSave: () => _title.text.trim().isEmpty
+          ? null
+          : <String, dynamic>{
+              'title': _title.text.trim(),
+              'type': _type.name,
+              'description': _description.text.trim(),
+              'isPublished': _published,
+            },
+      children: <Widget>[
+        DropdownButtonFormField<FestivalPinType>(
+          initialValue: _type,
+          decoration: const InputDecoration(labelText: 'Type'),
+          items: <DropdownMenuItem<FestivalPinType>>[
+            for (final FestivalPinType t in FestivalPinType.values)
+              DropdownMenuItem<FestivalPinType>(
+                value: t,
+                child: Row(
+                  children: <Widget>[
+                    Icon(t.icon, color: t.color, size: 20),
+                    const SizedBox(width: 10),
+                    Text(t.label),
+                  ],
+                ),
+              ),
+          ],
+          onChanged: (FestivalPinType? t) =>
+              setState(() => _type = t ?? _type),
+        ),
+        const SizedBox(height: 8),
+        _field(
+          _title,
+          'Name',
+          hint: 'For stages, use the stage name so the map shows what’s on',
+        ),
+        _field(_description, 'Details', lines: 3),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Published'),
+          value: _published,
+          onChanged: (bool v) => setState(() => _published = v),
+        ),
+      ],
+    );
   }
 }

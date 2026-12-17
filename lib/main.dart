@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -418,6 +420,9 @@ class _MyAppState extends State<MyApp> {
       push_notifications.listenForForegroundPushNotifications(
         _showForegroundNotification,
       );
+      if (!kIsWeb) {
+        unawaited(push_notifications.listenForPushOpens(_router.go));
+      }
       final Map<String, bool> status =
           await push_notifications.initializePushNotifications();
       if (!mounted) {

@@ -76,6 +76,8 @@ class FestivalRepository {
       'ticketUrl': '',
       'accentColor': '#FFB45C',
       'heroImageUrl': '',
+      'mapImageUrl': '',
+      'directionsUrl': '',
       'features': <String, dynamic>{
         for (final FestivalFeature f in FestivalFeature.values)
           f.name: f.defaultSettings.toJson(),
@@ -325,6 +327,17 @@ class FestivalRepository {
         (snap) =>
             snap.docs.map(FestivalUpdate.fromSnapshot).toList()
               ..sort(FestivalUpdate.compare),
+      );
+
+  Stream<List<FestivalMapPin>> watchMapPins(
+    String festivalId, {
+    required bool includeDrafts,
+  }) => _published(festivalId, 'mapPins', includeDrafts: includeDrafts)
+      .snapshots()
+      .map(
+        (snap) =>
+            snap.docs.map(FestivalMapPin.fromSnapshot).toList()
+              ..sort(FestivalMapPin.compare),
       );
 
   Future<String> saveContent(

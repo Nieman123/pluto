@@ -88,6 +88,8 @@ class Festival {
     required this.ticketUrl,
     required this.accentColor,
     required this.heroImageUrl,
+    this.mapImageUrl = '',
+    this.directionsUrl = '',
     required this.features,
   });
 
@@ -121,6 +123,8 @@ class Festival {
       ticketUrl: _string(data['ticketUrl']),
       accentColor: parseFestivalColor(data['accentColor']),
       heroImageUrl: _string(data['heroImageUrl']),
+      mapImageUrl: _string(data['mapImageUrl']),
+      directionsUrl: _string(data['directionsUrl']),
       features: <FestivalFeature, FestivalFeatureSettings>{
         for (final FestivalFeature f in FestivalFeature.values)
           f: FestivalFeatureSettings.fromJson(rawFeatures[f.name], f),
@@ -142,6 +146,12 @@ class Festival {
   final String ticketUrl;
   final Color accentColor;
   final String heroImageUrl;
+
+  /// Illustrated site map. Empty shows the built-in placeholder art.
+  final String mapImageUrl;
+
+  /// Google Maps (or similar) link for getting to the venue.
+  final String directionsUrl;
   final Map<FestivalFeature, FestivalFeatureSettings> features;
 
   FestivalFeatureSettings feature(FestivalFeature f) =>
@@ -366,6 +376,9 @@ class FestivalUpdate {
     required this.isPinned,
     required this.isPublished,
     required this.publishedAt,
+    this.sendPush = false,
+    this.pushSentAt,
+    this.pushRecipients,
   });
 
   factory FestivalUpdate.fromSnapshot(
@@ -380,6 +393,11 @@ class FestivalUpdate {
       isPinned: data['isPinned'] == true,
       isPublished: data['isPublished'] == true,
       publishedAt: parseFestivalTime(data['publishedAt']),
+      sendPush: data['sendPush'] == true,
+      pushSentAt: parseFestivalTime(data['pushSentAt']),
+      pushRecipients: data['pushRecipients'] is num
+          ? (data['pushRecipients'] as num).toInt()
+          : null,
     );
   }
 
@@ -390,6 +408,13 @@ class FestivalUpdate {
   final bool isPinned;
   final bool isPublished;
   final DateTime? publishedAt;
+
+  /// Admin asked for a push notification when this is published.
+  final bool sendPush;
+
+  /// Set by the server once the push went out (never sent twice).
+  final DateTime? pushSentAt;
+  final int? pushRecipients;
 
   /// Pinned first, then newest first.
   static int compare(FestivalUpdate a, FestivalUpdate b) {
@@ -447,3 +472,76 @@ List<FestivalLink> _links(dynamic value) {
       .where((l) => l.url.isNotEmpty)
       .toList(growable: false);
 }
+
+/// What a site map pin marks. Order is the legend and filter order.
+enum FestivalPinType {
+  stage('Stages', Icons.speaker, Color(0xFFFFB45C)),
+  entrance('Entrance', Icons.login, Color(0xFFD4B2FF)),
+  camping('Camping', Icons.cabin, Color(0xFF8FD694)),
+  water('Water', Icons.water_drop, Color(0xFF7CC7FF)),
+  bathrooms('Bathrooms', Icons.wc, Color(0xFFB7C4FF)),
+  medical('Medical', Icons.medical_services, Color(0xFFFF7A85)),
+  food('Food', Icons.restaurant, Color(0xFFFFD166)),
+  vendors('Vendors', Icons.storefront, Color(0xFFF7A8FF)),
+  art('Art and flow', Icons.local_fire_department, Color(0xFFFF9F68)),
+  parking('Parking', Icons.local_parking, Color(0xFFC5B8D3)),
+  info('Info', Icons.info_outline, Color(0xFFB4F4CE));
+
+  const FestivalPinType(this.label, this.icon, this.color);
+  final String label;
+  final IconData icon;
+  final Color color;
+
+  static FestivalPinType parse(dynamic value) => FestivalPinType.values
+      .firstWhere((FestivalPinType t) => t.name == value, orElse: () => info);
+}
+
+class FestivalMapPin {
+  const FestivalMapPin({
+    required this.id,
+    required this.title,
+    required this.type,
+    required this.x,
+    required this.y,
+    required this.description,
+    required this.isPublished,
+    required this.sortOrder,
+  });
+
+  factory FestivalMapPin.fromSnapshot(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    final Map<String, dynamic> data = doc.data() ?? <String, dynamic>{};
+    return FestivalMapPin(
+      id: doc.id,
+      title: _string(data['title'], fallback: 'Pin'),
+      type: FestivalPinType.parse(data['type']),
+      x: _fraction(data['x']),
+      y: _fraction(data['y']),
+      description: _string(data['description']),
+      isPublished: data['isPublished'] == true,
+      sortOrder: _int(data['sortOrder']),
+    );
+  }
+
+  final String id;
+  final String title;
+  final FestivalPinType type;
+
+  /// Position on the map as a fraction of its width and height (0 to 1).
+  final double x;
+  final double y;
+  final String description;
+  final bool isPublished;
+  final int sortOrder;
+
+  static int compare(FestivalMapPin a, FestivalMapPin b) =>
+      a.type.index != b.type.index
+      ? a.type.index.compareTo(b.type.index)
+      : a.sortOrder != b.sortOrder
+      ? a.sortOrder.compareTo(b.sortOrder)
+      : a.title.compareTo(b.title);
+}
+
+double _fraction(dynamic value) =>
+    value is num ? value.toDouble().clamp(0.0, 1.0) : 0.5;

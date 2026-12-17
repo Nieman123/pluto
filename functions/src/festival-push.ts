@@ -1,0 +1,180 @@
+import { onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { logger } from 'firebase-functions';
+import { FieldValue, Timestamp, getFirestore, type Firestore } from 'firebase-admin/firestore';
+import { getMessaging } from 'firebase-admin/messaging';
+import { workerPolicy } from './ticketing/cost-policy';
+import { festivalAccessCollection, festivalFavoritesCollection, festivalFollowsCollection } from './festival-access';
+
+// Device tokens live in pushTokens/{tokenKey} = { uid, token, platform }.
+// The app writes them; only these workers read them.
+export const pushTokensCollection = 'pushTokens';
+
+export type PushMessage = { title: string; body: string; route: string; data?: Record<string, string> };
+export type PushSender = (tokens: string[], message: PushMessage) => Promise<{ sent: number; invalid: string[] }>;
+
+const INVALID_TOKEN_CODES = new Set([
+  'messaging/registration-token-not-registered',
+  'messaging/invalid-registration-token',
+  'messaging/invalid-argument',
+]);
+
+/** Sends through FCM in batches of 500 and reports tokens to forget. */
+export const fcmSender: PushSender = async (tokens, message) => {
+  let sent = 0;
+  const invalid: string[] = [];
+  for (let i = 0; i < tokens.length; i += 500) {
+    const batch = tokens.slice(i, i + 500);
+    const result = await getMessaging().sendEachForMulticast({
+      tokens: batch,
+      notification: { title: message.title, body: message.body },
+      data: { route: message.route, ...(message.data || {}) },
+      android: { priority: 'high', notification: { sound: 'default' } },
+      apns: { payload: { aps: { sound: 'default' } } },
+      webpush: { fcmOptions: { link: message.route } },
+    });
+    sent += result.successCount;
+    result.responses.forEach((response, index) => {
+      if (!response.success && INVALID_TOKEN_CODES.has(response.error?.code || '')) invalid.push(batch[index]);
+    });
+  }
+  return { sent, invalid };
+};
+
+function unique(values: string[]) {
+  return [...new Set(values.filter(value => typeof value === 'string' && value.length > 0))];
+}
+
+/** Every device token for these people, with the doc ids to prune later. */
+export async function tokensFor(db: Firestore, uids: string[]) {
+  const byToken = new Map<string, string>();
+  const ids = unique(uids);
+  for (let i = 0; i < ids.length; i += 30) {
+    const rows = await db.collection(pushTokensCollection).where('uid', 'in', ids.slice(i, i + 30)).get();
+    for (const row of rows.docs) {
+      const token = row.data().token;
+      if (typeof token === 'string' && token) byToken.set(token, row.id);
+    }
+  }
+  return byToken;
+}
+
+async function deliver(db: Firestore, uids: string[], message: PushMessage, send: PushSender) {
+  const byToken = await tokensFor(db, uids);
+  if (byToken.size === 0) return 0;
+  const { sent, invalid } = await send([...byToken.keys()], message);
+  for (const token of invalid) {
+    const id = byToken.get(token);
+    if (id) await db.collection(pushTokensCollection).doc(id).delete().catch(() => undefined);
+  }
+  return sent;
+}
+
+/** Holders always; followers too when the festival's updates are public. */
+export async function updateAudience(db: Firestore, festivalId: string, festival: any) {
+  const uids = (await db.collection(festivalAccessCollection).where('festivalId', '==', festivalId).get()).docs
+    .map(doc => doc.data().uid as string);
+  const updates = festival?.features?.updates;
+  if (updates?.published === true && updates?.visibility === 'public') {
+    const follows = await db.collection(festivalFollowsCollection).where('festivalId', '==', festivalId).get();
+    uids.push(...follows.docs.map(doc => doc.data().uid as string));
+  }
+  return unique(uids);
+}
+
+export function shouldPushUpdate(update: any) {
+  return !!update && update.isPublished === true && update.sendPush === true && !update.pushSentAt && !update.pushClaimedAt;
+}
+
+/** Sends one update's push at most once, even when the trigger retries. */
+export async function pushFestivalUpdate(db: Firestore, festivalId: string, updateId: string, send: PushSender = fcmSender) {
+  const ref = db.collection('festivals').doc(festivalId).collection('updates').doc(updateId);
+  const claimed = await db.runTransaction(async tx => {
+    const update = (await tx.get(ref)).data();
+    if (!shouldPushUpdate(update)) return null;
+    tx.update(ref, { pushClaimedAt: FieldValue.serverTimestamp() });
+    return update;
+  });
+  if (!claimed) return null;
+  const festival = (await db.collection('festivals').doc(festivalId).get()).data();
+  if (!festival || festival.status !== 'live') {
+    await ref.update({ pushSentAt: FieldValue.serverTimestamp(), pushRecipients: 0, pushSkipped: 'festival-not-live' });
+    return 0;
+  }
+  const uids = await updateAudience(db, festivalId, festival);
+  const title = `${festival.shortName || festival.name || 'Festival'}: ${String(claimed.title || 'Update').slice(0, 80)}`;
+  const body = String(claimed.body || '').slice(0, 180) || 'Tap to read the update.';
+  const sent = await deliver(db, uids, { title, body, route: `/festival/${festival.slug || festivalId}`, data: { festivalId, updateId } }, send);
+  await ref.update({ pushSentAt: FieldValue.serverTimestamp(), pushRecipients: sent });
+  logger.info('festival-update-push', { festivalId, updateId, audience: uids.length, sent });
+  return sent;
+}
+
+export const festivalUpdatePushWorker = onDocumentWritten(
+  { ...workerPolicy().serial, document: 'festivals/{festivalId}/updates/{updateId}' },
+  async event => {
+    if (!shouldPushUpdate(event.data?.after?.data())) return;
+    await pushFestivalUpdate(getFirestore(), event.params.festivalId, event.params.updateId);
+  },
+);
+
+/** Reminders go out for starred sets starting 10 to 15 minutes from now. */
+export const REMINDER_LEAD_MS = 15 * 60_000;
+export const REMINDER_WINDOW_MS = 5 * 60_000;
+
+function millis(value: any): number | null {
+  if (value instanceof Timestamp) return value.toMillis();
+  if (value && typeof value.toMillis === 'function') return value.toMillis();
+  if (typeof value === 'number') return value;
+  return null;
+}
+
+export async function sendSetReminders(db: Firestore, now = Date.now(), send: PushSender = fcmSender) {
+  let total = 0;
+  const live = await db.collection('festivals').where('status', '==', 'live').get();
+  for (const festivalDoc of live.docs) {
+    const festival = festivalDoc.data();
+    const start = millis(festival.startAt), end = millis(festival.endAt);
+    // Cheap exit for every day that isn't festival weekend.
+    if (start === null || end === null || now < start - REMINDER_LEAD_MS - 60 * 60_000 || now > end) continue;
+    const from = Timestamp.fromMillis(now + REMINDER_LEAD_MS - REMINDER_WINDOW_MS);
+    const to = Timestamp.fromMillis(now + REMINDER_LEAD_MS);
+    const sets = await festivalDoc.ref.collection('sets').where('startAt', '>', from).where('startAt', '<=', to).get();
+    const stages = new Map((await festivalDoc.ref.collection('stages').get()).docs.map(doc => [doc.id, doc.data().name as string]));
+    for (const setDoc of sets.docs) {
+      const set = setDoc.data();
+      if (set.isPublished !== true) continue;
+      const claimed = await db.runTransaction(async tx => {
+        const fresh = (await tx.get(setDoc.ref)).data();
+        if (!fresh || millis(fresh.reminderSentFor) === millis(fresh.startAt)) return false;
+        tx.update(setDoc.ref, { reminderSentFor: fresh.startAt });
+        return true;
+      });
+      if (!claimed) continue;
+      const favorites = await db.collection(festivalFavoritesCollection).where('setIds', 'array-contains', setDoc.id).get();
+      const uids = favorites.docs.map(doc => doc.data()).filter(row => row.festivalId === festivalDoc.id).map(row => row.uid as string);
+      if (uids.length === 0) continue;
+      const stage = stages.get(set.stageId);
+      total += await deliver(db, uids, {
+        title: `Starting in 15 minutes: ${String(set.title || 'Your set').slice(0, 80)}`,
+        body: stage ? `${stage} · ${festival.shortName || festival.name || ''}`.trim() : `${festival.shortName || festival.name || 'Festival'}`,
+        route: `/festival/${festival.slug || festivalDoc.id}`,
+        data: { festivalId: festivalDoc.id, setId: setDoc.id },
+      }, send);
+    }
+  }
+  return total;
+}
+
+export const festivalSetReminderWorker = onSchedule(
+  { ...workerPolicy().serial, schedule: 'every 5 minutes', timeoutSeconds: 120, maxInstances: 1 },
+  async () => {
+    const sent = await sendSetReminders(getFirestore());
+    if (sent > 0) logger.info('festival-set-reminders', { sent });
+  },
+);
+
+export async function deletePushTokens(db: Firestore, uid: string) {
+  const rows = await db.collection(pushTokensCollection).where('uid', '==', uid).get();
+  for (const row of rows.docs) await row.ref.delete();
+}
