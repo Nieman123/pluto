@@ -26,9 +26,13 @@ import 'src/theme/pluto_ui.dart';
 /// everyone else (signed out included) gets preview mode: public features
 /// plus a "Get tickets" prompt.
 class FestivalHubPage extends StatelessWidget {
-  const FestivalHubPage({super.key, this.slug});
+  const FestivalHubPage({super.key, this.slug, this.section});
 
   final String? slug;
+
+  /// Opens on this section (e.g. "info"), from links like the home page's
+  /// "Open guide".
+  final String? section;
 
   @override
   Widget build(BuildContext context) {
@@ -93,6 +97,9 @@ class FestivalHubPage extends StatelessWidget {
       key: ValueKey<String>('${entry.festival.id}-${entry.access.name}'),
       entry: entry,
       uid: user?.uid,
+      initialSection: _HubSection.values
+          .where((_HubSection s) => s.name == section)
+          .firstOrNull,
     );
   }
 }
@@ -205,10 +212,16 @@ extension on _HubSection {
 }
 
 class _FestivalHub extends StatefulWidget {
-  const _FestivalHub({super.key, required this.entry, required this.uid});
+  const _FestivalHub({
+    super.key,
+    required this.entry,
+    required this.uid,
+    this.initialSection,
+  });
 
   final FestivalEntry entry;
   final String? uid;
+  final _HubSection? initialSection;
 
   @override
   State<_FestivalHub> createState() => _FestivalHubState();
@@ -216,7 +229,7 @@ class _FestivalHub extends StatefulWidget {
 
 class _FestivalHubState extends State<_FestivalHub> {
   final FestivalRepository _repository = FestivalSession.instance.repository;
-  _HubSection _section = _HubSection.overview;
+  late _HubSection _section = widget.initialSection ?? _HubSection.overview;
   Timer? _clock;
   DateTime _now = DateTime.now();
 
@@ -994,6 +1007,122 @@ class _FestivalHubState extends State<_FestivalHub> {
     );
   }
 
+  /// A set's details: who's playing (photo and bio), when and where, and a
+  /// star to add it to My schedule.
+  void _showSet(
+    BuildContext context,
+    FestivalSet set,
+    List<FestivalStage> stages,
+    List<FestivalArtist> artists,
+  ) {
+    FestivalStage? stage;
+    for (final FestivalStage s in stages) {
+      if (s.id == set.stageId) stage = s;
+    }
+    final List<FestivalArtist> playing = <FestivalArtist>[
+      for (final String id in set.artistIds)
+        for (final FestivalArtist a in artists)
+          if (a.id == id) a,
+    ];
+    final String when = set.startAt == null
+        ? 'Time to be announced'
+        : '${festivalWeekday(festivalDayOf(set.startAt!))}, '
+              '${festivalSetTimeRange(set)}';
+    final bool live = isSetLive(set, _now);
+    final Stream<Set<String>>? favorites = _favorites;
+
+    Widget starButton(Set<String> current) {
+      final bool starred = current.contains(set.id);
+      final Widget icon = _StarIcon(isFavorite: starred, accent: _accent);
+      final Widget label = Text(
+        starred ? 'In my schedule' : 'Add to my schedule',
+      );
+      return SizedBox(
+        width: double.infinity,
+        child: starred
+            ? OutlinedButton.icon(
+                onPressed: () => _toggleFavorite(set.id, current),
+                icon: icon,
+                label: label,
+              )
+            : FilledButton.icon(
+                onPressed: () => _toggleFavorite(set.id, current),
+                icon: icon,
+                label: label,
+              ),
+      );
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (BuildContext sheetContext) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.88,
+          ),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            children: <Widget>[
+              Text(
+                _setTitle(set, artists),
+                style: const TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w900,
+                  height: 1.15,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: <Widget>[
+                  Text(
+                    when,
+                    style: TextStyle(
+                      color: live ? _accent : PlutoColors.muted,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (stage != null)
+                    _Badge(label: stage.name, color: stage.color),
+                  if (live) _Badge(label: 'On now', color: _accent),
+                ],
+              ),
+              if (set.notes.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 10),
+                Text(
+                  set.notes,
+                  style: const TextStyle(color: PlutoColors.muted, height: 1.4),
+                ),
+              ],
+              const SizedBox(height: 16),
+              if (favorites == null)
+                starButton(const <String>{})
+              else
+                StreamBuilder<Set<String>>(
+                  stream: favorites,
+                  initialData: favorites is ReplayStream<Set<String>>
+                      ? favorites.latest
+                      : null,
+                  builder:
+                      (BuildContext context, AsyncSnapshot<Set<String>> fav) =>
+                          starButton(fav.data ?? const <String>{}),
+                ),
+              for (final FestivalArtist artist in playing) ...<Widget>[
+                const SizedBox(height: 22),
+                _SetArtist(artist: artist, accent: _accent),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildSchedule(BuildContext context) {
     return _StreamSection<List<FestivalStage>>(
       stream: _stages!,
@@ -1014,6 +1143,8 @@ class _FestivalHubState extends State<_FestivalHub> {
                       favorites: const <String>{},
                       signedIn: widget.uid != null,
                       onToggleFavorite: _toggleFavorite,
+                      onOpenSet: (FestivalSet set) =>
+                          _showSet(context, set, stages, artists),
                     );
                     if (_favorites == null) return schedule;
                     final Stream<Set<String>> favorites = _favorites!;
@@ -1036,6 +1167,8 @@ class _FestivalHubState extends State<_FestivalHub> {
                             favorites: fav.data ?? const <String>{},
                             signedIn: true,
                             onToggleFavorite: _toggleFavorite,
+                            onOpenSet: (FestivalSet set) =>
+                                _showSet(context, set, stages, artists),
                           ),
                     );
                   },
@@ -1146,6 +1279,7 @@ class _ScheduleView extends StatefulWidget {
     required this.favorites,
     required this.signedIn,
     required this.onToggleFavorite,
+    required this.onOpenSet,
   });
 
   final List<FestivalSet> sets;
@@ -1158,6 +1292,7 @@ class _ScheduleView extends StatefulWidget {
   final bool signedIn;
   final Future<void> Function(String setId, Set<String> current)
   onToggleFavorite;
+  final ValueChanged<FestivalSet> onOpenSet;
 
   @override
   State<_ScheduleView> createState() => _ScheduleViewState();
@@ -1356,6 +1491,7 @@ class _ScheduleViewState extends State<_ScheduleView> {
         showDrafts: widget.showDrafts,
         onToggleFavorite: (FestivalSet set) =>
             widget.onToggleFavorite(set.id, widget.favorites),
+        onOpenSet: widget.onOpenSet,
       ),
     );
   }
@@ -1384,6 +1520,7 @@ class _ScheduleViewState extends State<_ScheduleView> {
                       visible[i].id,
                       widget.favorites,
                     ),
+                    onTap: () => widget.onOpenSet(visible[i]),
                   ),
                 ],
               ],
@@ -1416,6 +1553,7 @@ class _SetRow extends StatelessWidget {
     this.isFavorite = false,
     this.showDay = false,
     this.onToggleFavorite,
+    this.onTap,
   });
 
   final FestivalSet set;
@@ -1428,6 +1566,7 @@ class _SetRow extends StatelessWidget {
   final bool isFavorite;
   final bool showDay;
   final VoidCallback? onToggleFavorite;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1439,7 +1578,7 @@ class _SetRow extends StatelessWidget {
     final String time = showDay && set.startAt != null
         ? '${festivalWeekday(festivalDayOf(set.startAt!))} · ${festivalSetTimeRange(set)}'
         : festivalSetTimeRange(set);
-    return Opacity(
+    final Widget row = Opacity(
       opacity: isOver ? 0.55 : 1,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
@@ -1512,14 +1651,109 @@ class _SetRow extends StatelessWidget {
                     ? 'Remove from my schedule'
                     : 'Add to my schedule',
                 onPressed: onToggleFavorite,
-                icon: Icon(
-                  isFavorite ? Icons.star : Icons.star_border,
-                  color: isFavorite ? accent : PlutoColors.muted,
-                ),
+                icon: _StarIcon(isFavorite: isFavorite, accent: accent),
               ),
           ],
         ),
       ),
+    );
+    if (onTap == null) return row;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: row,
+    );
+  }
+}
+
+/// The schedule star; pops when it fills.
+class _StarIcon extends StatelessWidget {
+  const _StarIcon({required this.isFavorite, required this.accent});
+
+  final bool isFavorite;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: _motion(context, 260),
+      transitionBuilder: (Widget child, Animation<double> animation) =>
+          ScaleTransition(
+            scale: CurvedAnimation(parent: animation, curve: Curves.easeOutBack),
+            child: child,
+          ),
+      child: Icon(
+        isFavorite ? Icons.star_rounded : Icons.star_border_rounded,
+        key: ValueKey<bool>(isFavorite),
+        color: isFavorite ? accent : PlutoColors.muted,
+      ),
+    );
+  }
+}
+
+/// One artist in the set sheet: photo, name, genres and bio.
+class _SetArtist extends StatelessWidget {
+  const _SetArtist({required this.artist, required this.accent});
+
+  final FestivalArtist artist;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        if (artist.imageUrl.isNotEmpty) ...<Widget>[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: AspectRatio(
+              aspectRatio: 16 / 10,
+              child: Image(
+                image: festivalImage(artist.imageUrl),
+                fit: BoxFit.cover,
+                semanticLabel: artist.name,
+                frameBuilder: _fadeInFrame,
+                errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
+        Text(
+          artist.name,
+          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+        ),
+        if (artist.genres.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 2),
+          Text(artist.genres, style: TextStyle(color: accent)),
+        ],
+        if (artist.bio.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 10),
+          Text(
+            artist.bio,
+            style: const TextStyle(
+              color: PlutoColors.muted,
+              height: 1.5,
+              fontSize: 15,
+            ),
+          ),
+        ],
+        if (artist.links.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: <Widget>[
+              for (final FestivalLink link in artist.links)
+                OutlinedButton.icon(
+                  onPressed: () => htmlOpenLink(link.url),
+                  icon: const Icon(Icons.north_east, size: 16),
+                  label: Text(link.label),
+                ),
+            ],
+          ),
+        ],
+      ],
     );
   }
 }

@@ -44,10 +44,11 @@ void main() {
     expect(grove.length, 90);
   });
 
-  testWidgets('grid shows stages across and stars sets on tap', (
+  testWidgets('grid shows stages across, opens sets and stars them', (
     WidgetTester tester,
   ) async {
     FestivalSet? starred;
+    FestivalSet? opened;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -60,6 +61,7 @@ void main() {
               now: friday8pm.add(const Duration(minutes: 10)),
               favorites: const <String>{'Late'},
               onToggleFavorite: (FestivalSet s) => starred = s,
+              onOpenSet: (FestivalSet s) => opened = s,
             ),
           ),
         ),
@@ -70,7 +72,7 @@ void main() {
     expect(find.text('Grove Stage'), findsOneWidget);
     expect(find.text('Opener'), findsOneWidget);
     expect(find.text('Nowhere'), findsNothing);
-    expect(find.byIcon(Icons.star), findsOneWidget);
+    expect(find.byIcon(Icons.star_rounded), findsOneWidget);
     // Earlier sets sit higher up.
     expect(
       tester.getTopLeft(find.text('Opener')).dy,
@@ -81,8 +83,12 @@ void main() {
       tester.getTopLeft(find.text('Opener')).dx,
       lessThan(tester.getTopLeft(find.text('Grove opener')).dx),
     );
+    // Tapping the box opens the set; the star is its own button.
     await tester.tap(find.text('Opener'));
-    expect(starred?.id, 'Opener');
+    expect(opened?.id, 'Opener');
+    expect(starred, isNull);
+    await tester.tap(find.byIcon(Icons.star_border_rounded).first);
+    expect(starred, isNotNull);
   });
 
   testWidgets('map opens on satellite and toggles the drawn map', (

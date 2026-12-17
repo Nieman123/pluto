@@ -36,8 +36,10 @@ enum SignedInAppTab {
   festival(
     label: 'Fest',
     route: '/festival',
+    // Same tent when selected: the filled glyph is a different shape and
+    // read as the icon changing. The pill behind it shows the selection.
     icon: Icons.festival_outlined,
-    selectedIcon: Icons.festival,
+    selectedIcon: Icons.festival_outlined,
   ),
   profile(
     label: 'Profile',

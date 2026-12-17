@@ -237,6 +237,7 @@ class SignedInHomePage extends StatelessWidget {
       builder: (BuildContext context, BoxConstraints constraints) {
         final Widget countdown = _FestivalCountdownPanel(
           entry: featured,
+          events: _upcomingEvents,
           onOpenHub: () => context.go('/festival/${featured.festival.slug}'),
         );
         final Widget points = _buildPointsOverview(context);
@@ -520,8 +521,8 @@ class SignedInHomePage extends StatelessWidget {
               if (featured != null && featured.access.isHolder) ...<Widget>[
                 const SizedBox(height: 16),
                 _DashboardPrepBand(
-                  onOpenGuide: () =>
-                      context.go('/festival/${featured.festival.slug}'),
+                  onOpenGuide: () => context
+                      .go('/festival/${featured.festival.slug}?section=info'),
                   onScanQr: () => context.go('/scan-qr'),
                 ),
               ],
@@ -537,9 +538,16 @@ class SignedInHomePage extends StatelessWidget {
 }
 
 class _FestivalCountdownPanel extends StatefulWidget {
-  const _FestivalCountdownPanel({required this.entry, required this.onOpenHub});
+  const _FestivalCountdownPanel({
+    required this.entry,
+    required this.events,
+    required this.onOpenHub,
+  });
 
   final FestivalEntry entry;
+
+  /// The event listings; the festival's linked listing supplies the art.
+  final Stream<List<CurrentEvent>> events;
   final VoidCallback onOpenHub;
 
   @override
@@ -717,11 +725,43 @@ class _FestivalCountdownPanelState extends State<_FestivalCountdownPanel> {
         child: Icon(Icons.festival, size: 56, color: Color(0xCCF7F1FA)),
       ),
     );
-    if (_festival.heroImageUrl.isEmpty) return fallback;
-    return Image.network(
-      _festival.heroImageUrl,
-      fit: BoxFit.cover,
-      errorBuilder: (_, __, ___) => fallback,
+    final Widget hero = _festival.heroImageUrl.isEmpty
+        ? fallback
+        : Image.network(
+            _festival.heroImageUrl,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => fallback,
+          );
+    // Prefer the flyer from the linked event listing, so the card matches
+    // what people saw when they bought the ticket.
+    return StreamBuilder<List<CurrentEvent>>(
+      stream: widget.events,
+      builder: (BuildContext context,
+          AsyncSnapshot<List<CurrentEvent>> snapshot) {
+        // Hold the plain backdrop until listings load, so the art doesn't
+        // swap from the hero image to the flyer.
+        if (!snapshot.hasData && !snapshot.hasError) return fallback;
+        CurrentEvent? listing;
+        for (final CurrentEvent event in snapshot.data ?? <CurrentEvent>[]) {
+          if (_festival.eventIds.contains(event.id)) {
+            listing = event;
+            break;
+          }
+        }
+        if (listing == null) return hero;
+        if (listing.flyerImageUrl.isNotEmpty) {
+          return Image.network(
+            listing.flyerImageUrl,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => hero,
+          );
+        }
+        final Uint8List? bytes = listing.flyerBytes;
+        if (bytes != null) {
+          return Image.memory(bytes, fit: BoxFit.cover);
+        }
+        return hero;
+      },
     );
   }
 
