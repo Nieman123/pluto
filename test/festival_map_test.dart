@@ -110,4 +110,58 @@ void main() {
     expect(find.textContaining('Citron'), findsOneWidget);
     expect(find.text('Main Stage details'), findsWidgets);
   });
+
+  testWidgets('dragging the map pans it instead of scrolling the page, '
+      'and a double tap zooms in', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final ScrollController page = ScrollController();
+    addTearDown(page.dispose);
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ListView(
+          controller: page,
+          children: <Widget>[
+            SizedBox(
+              height: 500,
+              child: FestivalMapCanvas(festival: festival, pins: const []),
+            ),
+            const SizedBox(height: 1200),
+          ],
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    final TransformationController transform = tester
+        .widget<ValueListenableBuilder<Matrix4>>(
+          find.byWidgetPredicate(
+            (Widget w) =>
+                w is ValueListenableBuilder<Matrix4> && w.child != null,
+          ),
+        )
+        .valueListenable as TransformationController;
+    double x() => transform.value.storage[12];
+    double scale() => transform.value.getMaxScaleOnAxis();
+
+    final double startX = x();
+    final double startScale = scale();
+    await tester.dragFrom(const Offset(200, 250), const Offset(-60, -120));
+    await tester.pumpAndSettle();
+    expect(page.offset, 0, reason: 'the page did not scroll');
+    expect(x(), lessThan(startX), reason: 'the map moved');
+
+    await tester.tapAt(const Offset(200, 250));
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tapAt(const Offset(200, 250));
+    await tester.pumpAndSettle();
+    expect(scale(), greaterThan(startScale * 1.5));
+
+    // Dragging below the map still scrolls the page.
+    await tester.dragFrom(const Offset(200, 700), const Offset(0, -200));
+    await tester.pumpAndSettle();
+    expect(page.offset, greaterThan(0));
+  });
 }

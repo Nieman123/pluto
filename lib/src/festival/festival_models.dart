@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
@@ -8,7 +10,8 @@ enum FestivalFeature {
   schedule('Schedule'),
   info('Info'),
   updates('Updates'),
-  map('Map');
+  map('Map'),
+  vendors('Food & vendors');
 
   const FestivalFeature(this.label);
   final String label;
@@ -92,6 +95,7 @@ class Festival {
     this.satelliteImageUrl = '',
     this.mapAspect = 0,
     this.directionsUrl = '',
+    this.mapBounds,
     required this.features,
   });
 
@@ -131,6 +135,7 @@ class Festival {
           ? (data['mapAspect'] as num).toDouble()
           : 0,
       directionsUrl: _string(data['directionsUrl']),
+      mapBounds: FestivalMapBounds.fromJson(data['mapBounds']),
       features: <FestivalFeature, FestivalFeatureSettings>{
         for (final FestivalFeature f in FestivalFeature.values)
           f: FestivalFeatureSettings.fromJson(rawFeatures[f.name], f),
@@ -168,6 +173,9 @@ class Festival {
 
   /// Google Maps (or similar) link for getting to the venue.
   final String directionsUrl;
+
+  /// Where the satellite photo's corners sit on Earth, for "you are here".
+  final FestivalMapBounds? mapBounds;
   final Map<FestivalFeature, FestivalFeatureSettings> features;
 
   FestivalFeatureSettings feature(FestivalFeature f) =>
@@ -561,3 +569,188 @@ class FestivalMapPin {
 
 double _fraction(dynamic value) =>
     value is num ? value.toDouble().clamp(0.0, 1.0) : 0.5;
+
+enum FestivalVendorCategory {
+  food('Food', Icons.restaurant),
+  drink('Drinks', Icons.local_cafe_outlined),
+  merch('Merch', Icons.checkroom),
+  art('Art & crafts', Icons.palette_outlined),
+  services('Services', Icons.handyman_outlined);
+
+  const FestivalVendorCategory(this.label, this.icon);
+  final String label;
+  final IconData icon;
+
+  static FestivalVendorCategory parse(dynamic value) =>
+      FestivalVendorCategory.values.firstWhere(
+        (FestivalVendorCategory c) => c.name == value,
+        orElse: () => FestivalVendorCategory.food,
+      );
+}
+
+/// A food truck, bar, merch table or other vendor on site.
+class FestivalVendor {
+  const FestivalVendor({
+    required this.id,
+    required this.name,
+    required this.category,
+    required this.description,
+    required this.menu,
+    required this.hours,
+    required this.imageUrl,
+    required this.mapPinId,
+    required this.isPublished,
+    required this.sortOrder,
+    this.dietary = const <String>[],
+  });
+
+  factory FestivalVendor.fromSnapshot(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    final Map<String, dynamic> data = doc.data() ?? <String, dynamic>{};
+    return FestivalVendor(
+      id: doc.id,
+      name: _string(data['name'], fallback: 'Vendor'),
+      category: FestivalVendorCategory.parse(data['category']),
+      description: _string(data['description']),
+      menu: _string(data['menu']),
+      hours: _string(data['hours']),
+      imageUrl: _string(data['imageUrl']),
+      mapPinId: _string(data['mapPinId']),
+      dietary: (data['dietary'] is List ? data['dietary'] as List : const [])
+          .whereType<String>()
+          .toList(growable: false),
+      isPublished: data['isPublished'] == true,
+      sortOrder: _int(data['sortOrder']),
+    );
+  }
+
+  final String id;
+  final String name;
+  final FestivalVendorCategory category;
+  final String description;
+
+  /// One item per line, e.g. "Veggie burrito — \$12".
+  final String menu;
+
+  /// Free text, e.g. "Fri–Sun, noon to 2 AM".
+  final String hours;
+  final String imageUrl;
+
+  /// The map pin that marks this vendor, if any.
+  final String mapPinId;
+
+  /// Tags such as "Vegan" or "Gluten-free".
+  final List<String> dietary;
+  final bool isPublished;
+  final int sortOrder;
+
+  List<String> get menuLines => menu
+      .split('\n')
+      .map((String line) => line.trim())
+      .where((String line) => line.isNotEmpty)
+      .toList(growable: false);
+
+  static int compare(FestivalVendor a, FestivalVendor b) =>
+      a.category.index != b.category.index
+      ? a.category.index.compareTo(b.category.index)
+      : a.sortOrder != b.sortOrder
+      ? a.sortOrder.compareTo(b.sortOrder)
+      : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+}
+
+/// Dietary tags admins can pick for a vendor.
+const List<String> festivalDietaryTags = <String>[
+  'Vegetarian',
+  'Vegan',
+  'Gluten-free',
+  'Dairy-free',
+  'Nut-free',
+];
+
+/// The real-world edges of a north-up site map photo. Two corners are enough
+/// to place a GPS fix on it; over a festival site the Earth is flat enough.
+class FestivalMapBounds {
+  const FestivalMapBounds({
+    required this.north,
+    required this.west,
+    required this.south,
+    required this.east,
+  });
+
+  /// Null unless all four edges are valid and in the right order.
+  static FestivalMapBounds? fromJson(dynamic value) {
+    if (value is! Map) return null;
+    double? edge(String key) =>
+        value[key] is num ? (value[key] as num).toDouble() : null;
+    final double? north = edge('north'), south = edge('south');
+    final double? east = edge('east'), west = edge('west');
+    if (north == null || south == null || east == null || west == null) {
+      return null;
+    }
+    return FestivalMapBounds.tryCreate(
+      north: north,
+      west: west,
+      south: south,
+      east: east,
+    );
+  }
+
+  static FestivalMapBounds? tryCreate({
+    required double north,
+    required double west,
+    required double south,
+    required double east,
+  }) {
+    final bool valid =
+        north <= 90 &&
+        south >= -90 &&
+        north > south &&
+        west >= -180 &&
+        east <= 180 &&
+        east > west &&
+        // A site, not a country: under about 50 km across.
+        north - south < .5 &&
+        east - west < .5;
+    return valid
+        ? FestivalMapBounds(north: north, west: west, south: south, east: east)
+        : null;
+  }
+
+  final double north;
+  final double west;
+  final double south;
+  final double east;
+
+  Map<String, double> toJson() => <String, double>{
+    'north': north,
+    'west': west,
+    'south': south,
+    'east': east,
+  };
+
+  /// A position as fractions of the map's width and height (0 to 1 inside).
+  ({double x, double y}) project(double latitude, double longitude) => (
+    x: (longitude - west) / (east - west),
+    y: (north - latitude) / (north - south),
+  );
+
+  /// Metres per map width, for drawing the GPS accuracy circle.
+  double get widthMeters {
+    const double metersPerDegree = 111320;
+    final double midLat = (north + south) / 2 * math.pi / 180;
+    return (east - west) * metersPerDegree * math.cos(midLat);
+  }
+}
+
+/// Reads "35.6012, -82.5543" (as Google Maps copies it).
+({double lat, double lng})? parseLatLng(String text) {
+  final RegExpMatch? m = RegExp(
+    r'^\s*\(?\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)?\s*$',
+  ).firstMatch(text);
+  if (m == null) return null;
+  final double lat = double.parse(m.group(1)!);
+  final double lng = double.parse(m.group(2)!);
+  if (lat.abs() > 90 || lng.abs() > 180) return null;
+  return (lat: lat, lng: lng);
+}

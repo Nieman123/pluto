@@ -14,6 +14,7 @@ const features = {
   info: { published: true, visibility: 'public' },
   updates: { published: true, visibility: 'holders' },
   map: { published: false, visibility: 'public' },
+  vendors: { published: true, visibility: 'public' },
 };
 
 before(async () => {
@@ -30,6 +31,8 @@ before(async () => {
     await setDoc(doc(db, `festivals/${fid}/info/i2`), { title: 'Exact venue', isPublished: true, holdersOnly: true });
     await setDoc(doc(db, `festivals/${fid}/updates/u1`), { title: 'Gates open', isPublished: true });
     await setDoc(doc(db, `festivals/${fid}/mapPins/p1`), { title: 'Main stage', isPublished: true });
+    await setDoc(doc(db, `festivals/${fid}/vendors/v1`), { name: 'Taco Truck', isPublished: true });
+    await setDoc(doc(db, `festivals/${fid}/vendors/v2`), { name: 'Not yet', isPublished: false });
     await setDoc(doc(db, `festivals/${draftFid}/artists/a1`), { name: 'Draft DJ', isPublished: true });
     await setDoc(doc(db, `festivalAccess/${fid}_${holder}`), { uid: holder, festivalId: fid, sources: { ticket: true } });
   });
@@ -51,6 +54,9 @@ test('signed-out visitors preview public features of live festivals only', async
   await assertFails(getDoc(doc(anon, `festivals/${fid}/updates/u1`)));
   await assertFails(getDoc(doc(anon, `festivals/${fid}/mapPins/p1`)), 'unpublished feature');
   await assertFails(setDoc(doc(anon, `festivals/${fid}/artists/a3`), { name: 'Forged', isPublished: true }));
+  await assertSucceeds(getDocs(query(collection(anon, `festivals/${fid}/vendors`), where('isPublished', '==', true))));
+  await assertFails(getDoc(doc(anon, `festivals/${fid}/vendors/v2`)));
+  await assertFails(setDoc(doc(anon, `festivals/${fid}/vendors/v3`), { name: 'Forged', isPublished: true }));
 });
 
 test('ticket holders unlock holders-only content; access docs are private and server-managed', async () => {

@@ -39,6 +39,7 @@ dependencies:
   google_sign_in: ^7.2.0
   app_links: ^7.2.2
   package_info_plus: ^9.0.1
+  geolocator: ^14.0.2
 
 
 dev_dependencies:
