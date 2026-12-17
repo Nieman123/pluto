@@ -705,10 +705,17 @@ class _FestivalHubState extends State<_FestivalHub> {
                       color: PlutoColors.lilac,
                     ),
                     const SizedBox(height: 8),
-                    _UpdateCard(
-                      update: updates.first,
-                      accent: _accent,
-                      now: _now,
+                    Semantics(
+                      button: true,
+                      hint: 'Opens all updates',
+                      child: PlutoPressable(
+                        onTap: () => _select(_HubSection.updates),
+                        child: _UpdateCard(
+                          update: updates.first,
+                          accent: _accent,
+                          now: _now,
+                        ),
+                      ),
                     ),
                     if (updates.length > 1)
                       Align(
@@ -733,7 +740,12 @@ class _FestivalHubState extends State<_FestivalHub> {
         ],
         const SizedBox(height: 14),
         _QuickLinks(
-          sections: _sections.skip(1).toList(),
+          // Updates are reached from the section bar or the latest update
+          // card above, so they don't need a tile here.
+          sections: _sections
+              .skip(1)
+              .where((_HubSection s) => s != _HubSection.updates)
+              .toList(),
           accent: _accent,
           onSelected: _select,
         ),
