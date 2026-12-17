@@ -74,6 +74,8 @@
 	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan tickets for event admission and Pluto event QR codes to collect points.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Show where you are on the festival site map. Your location stays on your device.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose a photo for your Pluto profile.</string>
 	<key>FirebaseMessagingAutoInitEnabled</key>

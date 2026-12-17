@@ -174,6 +174,68 @@ export const festivalSetReminderWorker = onSchedule(
   },
 );
 
+/** A set's slot, for spotting moves: start time (to the minute) and stage. */
+export function setSlotKey(set: any): string | null {
+  const start = millis(set?.startAt);
+  if (!set || set.isPublished !== true || start === null) return null;
+  return `${Math.floor(start / 60_000)}@${String(set.stageId || '')}`;
+}
+
+function clock(ms: number, timeZone: string) {
+  return new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(ms));
+}
+
+/**
+ * When a published set moves to a new time or stage, tells the people who
+ * starred it. Sent once per new slot, even when the trigger retries, and
+ * only while the festival is live (schedule drafting months ahead stays
+ * quiet).
+ */
+export async function pushSetChange(db: Firestore, festivalId: string, setId: string, before: any, after: any, send: PushSender = fcmSender) {
+  const was = setSlotKey(before), now = setSlotKey(after);
+  if (!was || !now || was === now) return null;
+  const ref = db.collection('festivals').doc(festivalId).collection('sets').doc(setId);
+  const claimed = await db.runTransaction(async tx => {
+    const fresh = (await tx.get(ref)).data();
+    const key = setSlotKey(fresh);
+    if (!key || key !== now || fresh?.changeAlertFor === key) return false;
+    tx.update(ref, { changeAlertFor: key });
+    return true;
+  });
+  if (!claimed) return null;
+  const festival = (await db.collection('festivals').doc(festivalId).get()).data();
+  if (!festival || festival.status !== 'live') return 0;
+  const favorites = await db.collection(festivalFavoritesCollection).where('setIds', 'array-contains', setId).get();
+  const uids = favorites.docs.map(doc => doc.data()).filter(row => row.festivalId === festivalId).map(row => row.uid as string);
+  if (uids.length === 0) return 0;
+  const timeZone = typeof festival.timezone === 'string' && festival.timezone ? festival.timezone : 'America/New_York';
+  const stages = new Map((await db.collection('festivals').doc(festivalId).collection('stages').get()).docs.map(doc => [doc.id, doc.data().name as string]));
+  const startNow = millis(after.startAt)!, startWas = millis(before.startAt)!;
+  const stageNow = stages.get(after.stageId) || '';
+  const moved = before.stageId !== after.stageId;
+  const timeChanged = Math.floor(startNow / 60_000) !== Math.floor(startWas / 60_000);
+  const parts = [`Now ${clock(startNow, timeZone)}${stageNow ? ` on ${stageNow}` : ''}`];
+  if (timeChanged) parts.push(`(was ${clock(startWas, timeZone)})`);
+  else if (moved && stages.get(before.stageId)) parts.push(`(was ${stages.get(before.stageId)})`);
+  const sent = await deliver(db, uids, {
+    title: `${timeChanged ? 'Time change' : 'Stage change'}: ${String(after.title || 'A set you starred').slice(0, 80)}`,
+    body: parts.join(' '),
+    route: `/festival/${festival.slug || festivalId}`,
+    data: { festivalId, setId },
+  }, send);
+  logger.info('festival-set-change-push', { festivalId, setId, audience: uids.length, sent });
+  return sent;
+}
+
+export const festivalSetChangePushWorker = onDocumentWritten(
+  { ...workerPolicy().serial, document: 'festivals/{festivalId}/sets/{setId}' },
+  async event => {
+    const before = event.data?.before?.data(), after = event.data?.after?.data();
+    if (!before || !after) return;
+    await pushSetChange(getFirestore(), event.params.festivalId, event.params.setId, before, after);
+  },
+);
+
 export async function deletePushTokens(db: Firestore, uid: string) {
   const rows = await db.collection(pushTokensCollection).where('uid', '==', uid).get();
   for (const row of rows.docs) await row.ref.delete();

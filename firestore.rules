@@ -254,6 +254,12 @@ service cloud.firestore {
             (resource.data.isPublished == true && canReadFestivalFeature(festivalId, 'map'));
         allow write: if isAdmin();
       }
+
+      match /vendors/{vendorId} {
+        allow read: if isAdmin() ||
+            (resource.data.isPublished == true && canReadFestivalFeature(festivalId, 'vendors'));
+        allow write: if isAdmin();
+      }
     }
 
     // Written by the ticket access worker (source: ticket) or admins (manual).

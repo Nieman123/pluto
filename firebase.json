@@ -104,7 +104,8 @@
       { "source": "/tickets/**", "function": { "functionId": "publicSite", "region": "us-central1" } },
       { "source": "/sitemap.xml", "function": { "functionId": "publicSite", "region": "us-central1" } },
       { "source": "/manafest-waiver", "function": { "functionId": "publicSite", "region": "us-central1" } },
-      { "source": "/manafest-waiver/**", "function": { "functionId": "publicSite", "region": "us-central1" } }
+      { "source": "/manafest-waiver/**", "function": { "functionId": "publicSite", "region": "us-central1" } },
+      { "source": "/festival-calendar/**", "function": { "functionId": "publicSite", "region": "us-central1" } }
     ]
   }
 }

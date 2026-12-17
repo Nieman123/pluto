@@ -1,12 +1,15 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../theme/pluto_ui.dart';
 import 'festival_image_cache.dart';
+import 'festival_location.dart';
 import 'festival_models.dart';
 
 /// Placeholder art keeps a 4:3 frame until a real site map is uploaded.
@@ -20,10 +23,18 @@ class FestivalMapView extends StatefulWidget {
     required this.festival,
     required this.pins,
     this.describeStage,
+    this.initialPinId,
+    this.locator = const FestivalLocator(),
   });
+
+  /// GPS access; swapped out in tests.
+  final FestivalLocator locator;
 
   final Festival festival;
   final List<FestivalMapPin> pins;
+
+  /// Selects and zooms to this pin when the map opens.
+  final String? initialPinId;
 
   /// For stage pins: what is playing there now, if anything.
   final String? Function(FestivalMapPin pin)? describeStage;
@@ -40,15 +51,115 @@ class _FestivalMapViewState extends State<FestivalMapView> {
   /// Satellite first; the drawn map is an overlay people switch on.
   bool _showOverlay = false;
 
+  StreamSubscription<FestivalFix>? _location;
+  FestivalUserDot? _dot;
+  bool _locating = false;
+  bool _centeredOnFix = false;
+  String _locationNote = '';
+
+  @override
+  void initState() {
+    super.initState();
+    final String? id = widget.initialPinId;
+    if (id == null || id.isEmpty) return;
+    final FestivalMapPin? pin = widget.pins
+        .where((FestivalMapPin p) => p.id == id)
+        .firstOrNull;
+    if (pin == null) return;
+    _selectedId = pin.id;
+    // The canvas centers itself on its first frame; zoom in after that.
+    Future<void>.delayed(const Duration(milliseconds: 280), () {
+      if (mounted) _controller.focus(pin);
+    });
+  }
+
   @override
   void dispose() {
+    _location?.cancel();
     _controller.dispose();
     super.dispose();
   }
 
-  List<FestivalPinType> get _types => <FestivalPinType>{
-    for (final FestivalMapPin pin in widget.pins) pin.type,
-  }.toList()..sort((a, b) => a.index.compareTo(b.index));
+  bool get _canLocate => widget.festival.mapBounds != null;
+
+  Future<void> _locate() async {
+    final FestivalUserDot? dot = _dot;
+    if (_location != null) {
+      if (dot != null) _controller.focusAt(dot.x, dot.y);
+      return;
+    }
+    setState(() {
+      _locating = true;
+      _locationNote = '';
+    });
+    final FestivalLocationProblem? problem = await widget.locator.prepare();
+    if (!mounted) return;
+    if (problem != null) {
+      setState(() {
+        _locating = false;
+        _locationNote = switch (problem) {
+          FestivalLocationProblem.servicesOff =>
+            'Turn on location services to see where you are.',
+          FestivalLocationProblem.denied =>
+            'Allow location access to see where you are on the map.',
+          FestivalLocationProblem.deniedForever =>
+            'Location is off for Pluto. You can turn it on in Settings.',
+          FestivalLocationProblem.failed => 'Couldn’t get your location.',
+        };
+      });
+      return;
+    }
+    _location = widget.locator.watch().listen(
+      _onFix,
+      onError: (Object _) {
+        if (!mounted) return;
+        setState(() {
+          _locating = false;
+          _locationNote = 'Couldn’t get your location.';
+        });
+      },
+    );
+  }
+
+  void _onFix(FestivalFix fix) {
+    final FestivalMapBounds? bounds = widget.festival.mapBounds;
+    if (!mounted || bounds == null) return;
+    final ({double x, double y}) at = bounds.project(
+      fix.latitude,
+      fix.longitude,
+    );
+    const double slack = .03;
+    final bool onMap =
+        at.x >= -slack &&
+        at.x <= 1 + slack &&
+        at.y >= -slack &&
+        at.y <= 1 + slack;
+    setState(() {
+      _locating = false;
+      if (!onMap) {
+        _dot = null;
+        _locationNote =
+            'You’re not on the site yet. The dot shows up once '
+            'you’re here.';
+        return;
+      }
+      _locationNote = '';
+      _dot = FestivalUserDot(
+        x: at.x.clamp(0, 1),
+        y: at.y.clamp(0, 1),
+        accuracy: (fix.accuracy / bounds.widthMeters).clamp(0, .25),
+      );
+    });
+    if (onMap && !_centeredOnFix) {
+      _centeredOnFix = true;
+      _controller.focusAt(at.x.clamp(0, 1), at.y.clamp(0, 1));
+    }
+  }
+
+  List<FestivalPinType> get _types =>
+      <FestivalPinType>{for (final FestivalMapPin pin in widget.pins) pin.type}
+          .toList()
+        ..sort((a, b) => a.index.compareTo(b.index));
 
   List<FestivalMapPin> get _visiblePins => widget.pins
       .where((FestivalMapPin p) => !_hidden.contains(p.type))
@@ -109,7 +220,9 @@ class _FestivalMapViewState extends State<FestivalMapView> {
           borderRadius: BorderRadius.circular(24),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              border: Border.all(color: PlutoColors.lilac.withValues(alpha: .2)),
+              border: Border.all(
+                color: PlutoColors.lilac.withValues(alpha: .2),
+              ),
               borderRadius: BorderRadius.circular(24),
             ),
             child: LayoutBuilder(
@@ -121,7 +234,7 @@ class _FestivalMapViewState extends State<FestivalMapView> {
                     constraints.maxWidth / festivalPlaceholderMapAspect,
                     constraints.maxWidth * 1.3,
                   ),
-                  math.max(320, MediaQuery.sizeOf(context).height * .74),
+                  math.max(320, MediaQuery.sizeOf(context).height * .64),
                 );
                 return SizedBox(
                   height: height,
@@ -133,13 +246,23 @@ class _FestivalMapViewState extends State<FestivalMapView> {
                           pins: _visiblePins,
                           selectedId: _selectedId,
                           controller: _controller,
-                          onPinTap: (FestivalMapPin pin) => _select(
-                            pin.id == _selectedId ? null : pin,
-                          ),
+                          onPinTap: (FestivalMapPin pin) =>
+                              _select(pin.id == _selectedId ? null : pin),
                           onBackgroundTap: (_) => _select(null),
                           showOverlay: _showOverlay,
+                          userDot: _dot,
                         ),
                       ),
+                      if (_canLocate)
+                        Positioned(
+                          right: 10,
+                          bottom: 10,
+                          child: _LocateButton(
+                            active: _dot != null,
+                            busy: _locating,
+                            onPressed: _locate,
+                          ),
+                        ),
                       Positioned(
                         right: 10,
                         top: 10,
@@ -162,6 +285,32 @@ class _FestivalMapViewState extends State<FestivalMapView> {
             ),
           ),
         ),
+        if (_locationNote.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Row(
+              children: <Widget>[
+                const Icon(
+                  Icons.location_off_outlined,
+                  size: 18,
+                  color: PlutoColors.muted,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _locationNote,
+                    style: const TextStyle(color: PlutoColors.muted),
+                  ),
+                ),
+                if (!kIsWeb &&
+                    _locationNote.startsWith('Location is off for Pluto'))
+                  TextButton(
+                    onPressed: widget.locator.openSettings,
+                    child: const Text('Settings'),
+                  ),
+              ],
+            ),
+          ),
         AnimatedSize(
           duration: MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
@@ -252,6 +401,7 @@ class FestivalMapController extends ChangeNotifier {
   void zoomBy(double factor) => _canvas?._zoomBy(factor);
   void reset() => _canvas?._reset();
   void focus(FestivalMapPin pin) => _canvas?._focus(pin);
+  void focusAt(double x, double y) => _canvas?._focusAt(x, y, zoom: 2);
 }
 
 /// The map itself: image (or placeholder art) plus pins, zoomable.
@@ -265,11 +415,15 @@ class FestivalMapCanvas extends StatefulWidget {
     this.onPinTap,
     this.onBackgroundTap,
     this.showOverlay = false,
+    this.userDot,
   });
 
   final Festival festival;
   final List<FestivalMapPin> pins;
   final String? selectedId;
+
+  /// The viewer's GPS position on the map, when they shared it.
+  final FestivalUserDot? userDot;
 
   /// With a satellite base, also shows the drawn map on top of it.
   final bool showOverlay;
@@ -344,9 +498,8 @@ class _FestivalMapCanvasState extends State<FestivalMapCanvas>
       _aspect = widget.festival.mapAspect;
       return;
     }
-    final ImageStream stream = festivalImage(
-      url,
-    ).resolve(createLocalImageConfiguration(context));
+    final ImageStream stream = festivalImage(url)
+        .resolve(createLocalImageConfiguration(context));
     _listener = ImageStreamListener((ImageInfo info, bool _) {
       final double ratio;
       try {
@@ -379,14 +532,20 @@ class _FestivalMapCanvasState extends State<FestivalMapCanvas>
     super.dispose();
   }
 
-  void _animateTo(Matrix4 target) {
+  void _animateTo(
+    Matrix4 target, {
+    Curve curve = Curves.easeInOutCubic,
+    Duration duration = const Duration(milliseconds: 420),
+  }) {
     if (MediaQuery.disableAnimationsOf(context)) {
       _transform.value = target;
       return;
     }
-    _tween = Matrix4Tween(begin: _transform.value, end: target).animate(
-      CurvedAnimation(parent: _animation, curve: Curves.easeInOutCubic),
-    );
+    _animation.duration = duration;
+    _tween = Matrix4Tween(
+      begin: _transform.value,
+      end: target,
+    ).animate(CurvedAnimation(parent: _animation, curve: curve));
     _animation.forward(from: 0);
   }
 
@@ -400,13 +559,13 @@ class _FestivalMapCanvasState extends State<FestivalMapCanvas>
     _animateTo(_clamp(scale, center - scene * scale));
   }
 
-  void _focus(FestivalMapPin pin) {
+  void _focus(FestivalMapPin pin) => _focusAt(pin.x, pin.y);
+
+  void _focusAt(double x, double y, {double zoom = 2.4}) {
     final Size map = _mapSize(_viewport);
-    final double scale = math.max(_scale, 2.4);
-    final Offset point = Offset(pin.x * map.width, pin.y * map.height);
-    _animateTo(
-      _clamp(scale, _viewport.center(Offset.zero) - point * scale),
-    );
+    final double scale = math.max(_scale, zoom);
+    final Offset point = Offset(x * map.width, y * map.height);
+    _animateTo(_clamp(scale, _viewport.center(Offset.zero) - point * scale));
   }
 
   /// The opening view: the map fills the frame, centered.
@@ -503,8 +662,7 @@ class _FestivalMapCanvasState extends State<FestivalMapCanvas>
                     : const Duration(milliseconds: 300),
                 child: child,
               ),
-          errorBuilder: (_, _, _) =>
-              const ColoredBox(color: Color(0xFF1D2A1F)),
+          errorBuilder: (_, _, _) => const ColoredBox(color: Color(0xFF1D2A1F)),
         ),
         // The drawn map fades over the photo; it never takes taps.
         IgnorePointer(
@@ -521,6 +679,74 @@ class _FestivalMapCanvasState extends State<FestivalMapCanvas>
         ),
       ],
     );
+  }
+
+  // ---- Gestures: drag to pan, pinch to zoom, double tap to zoom in. ----
+
+  Matrix4 _gestureStart = Matrix4.identity();
+  Offset _gestureFocal = Offset.zero;
+  Offset _doubleTapAt = Offset.zero;
+
+  void _onScaleStart(ScaleStartDetails details) {
+    _animation.stop();
+    _gestureStart = _transform.value.clone();
+    _gestureFocal = details.localFocalPoint;
+  }
+
+  void _onScaleUpdate(ScaleUpdateDetails details) {
+    final double startScale = _gestureStart.getMaxScaleOnAxis();
+    final double scale = (startScale * details.scale).clamp(_minScale, 5.0);
+    // The map point that was under the fingers stays under them.
+    final Offset scene = MatrixUtils.transformPoint(
+      Matrix4.inverted(_gestureStart),
+      _gestureFocal,
+    );
+    _transform.value = _clamp(scale, details.localFocalPoint - scene * scale);
+  }
+
+  void _onScaleEnd(ScaleEndDetails details) {
+    final Offset velocity = details.velocity.pixelsPerSecond;
+    if (details.pointerCount > 0 || velocity.distance < 200) return;
+    // A short glide after a flick.
+    final Matrix4 m = _transform.value;
+    final Offset now = Offset(m.storage[12], m.storage[13]);
+    _animateTo(
+      _clamp(_scale, now + velocity * .18),
+      curve: Curves.decelerate,
+      duration: const Duration(milliseconds: 520),
+    );
+  }
+
+  void _onDoubleTap() {
+    final Offset point = _doubleTapAt;
+    if (_scale >= 2.2) {
+      _reset();
+      return;
+    }
+    final double scale = math.min(5, _scale * 2.2);
+    // Zoom toward the tapped spot, keeping it under the finger.
+    final Offset onScreen = MatrixUtils.transformPoint(_transform.value, point);
+    _animateTo(_clamp(scale, onScreen - point * scale));
+  }
+
+  /// Ctrl or Cmd + scroll wheel (and trackpad pinch on the web) zooms.
+  /// A plain wheel scrolls the page as usual.
+  void _onPointerSignal(PointerSignalEvent event) {
+    double factor = 1;
+    if (event is PointerScaleEvent) {
+      factor = event.scale;
+    } else if (event is PointerScrollEvent &&
+        (HardwareKeyboard.instance.isControlPressed ||
+            HardwareKeyboard.instance.isMetaPressed)) {
+      factor = math.exp(-event.scrollDelta.dy / 240);
+    }
+    if (factor == 1) return;
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+      _animation.stop();
+      final double scale = (_scale * factor).clamp(_minScale, 5.0);
+      final Offset scene = _transform.toScene(event.localPosition);
+      _transform.value = _clamp(scale, event.localPosition - scene * scale);
+    });
   }
 
   @override
@@ -542,94 +768,310 @@ class _FestivalMapCanvasState extends State<FestivalMapCanvas>
             if (!_placed) setState(() => _placed = true);
           });
         }
-        const Offset origin = Offset.zero;
+        final Widget content = SizedBox.fromSize(
+          size: map,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: <Widget>[
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: widget.onBackgroundTap == null
+                      ? null
+                      : (TapUpDetails d) => widget.onBackgroundTap!(
+                          Offset(
+                            (d.localPosition.dx / map.width).clamp(0, 1),
+                            (d.localPosition.dy / map.height).clamp(0, 1),
+                          ),
+                        ),
+                  onDoubleTapDown: (TapDownDetails d) =>
+                      _doubleTapAt = d.localPosition,
+                  onDoubleTap: _onDoubleTap,
+                  child: _layers(reduceMotion),
+                ),
+              ),
+              // Pins counter-scale so they stay finger-sized while zoomed.
+              ValueListenableBuilder<Matrix4>(
+                valueListenable: _transform,
+                builder: (BuildContext context, Matrix4 value, _) {
+                  final double inverse =
+                      1 / value.getMaxScaleOnAxis().clamp(1.0, 5.0);
+                  final List<FestivalMapPin> ordered =
+                      List<FestivalMapPin>.of(widget.pins)..sort(
+                        (a, b) => (a.id == widget.selectedId ? 1 : 0).compareTo(
+                          b.id == widget.selectedId ? 1 : 0,
+                        ),
+                      );
+                  final FestivalUserDot? dot = widget.userDot;
+                  return Stack(
+                    clipBehavior: Clip.none,
+                    children: <Widget>[
+                      if (dot != null) ...<Widget>[
+                        // Accuracy halo: real-world size, so it scales.
+                        Positioned(
+                          left: dot.x * map.width - dot.accuracy * map.width,
+                          top: dot.y * map.height - dot.accuracy * map.width,
+                          width: dot.accuracy * map.width * 2,
+                          height: dot.accuracy * map.width * 2,
+                          child: const IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Color(0x332F80ED),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: dot.x * map.width - 14,
+                          top: dot.y * map.height - 14,
+                          width: 28,
+                          height: 28,
+                          child: Transform.scale(
+                            scale: inverse,
+                            child: const _UserDotMarker(),
+                          ),
+                        ),
+                      ],
+                      for (int i = 0; i < ordered.length; i++)
+                        Positioned(
+                          left: ordered[i].x * map.width - 24,
+                          top: ordered[i].y * map.height - 48,
+                          width: 48,
+                          height: 48,
+                          child: Transform.scale(
+                            scale: inverse,
+                            alignment: Alignment.bottomCenter,
+                            child: _MapPinMarker(
+                              key: ValueKey<String>(ordered[i].id),
+                              pin: ordered[i],
+                              selected: ordered[i].id == widget.selectedId,
+                              delay: reduceMotion
+                                  ? Duration.zero
+                                  : Duration(milliseconds: 40 * i),
+                              onTap: widget.onPinTap == null
+                                  ? null
+                                  : () => widget.onPinTap!(ordered[i]),
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        );
         return Semantics(
-          label: 'Site map with ${widget.pins.length} places. '
+          label:
+              'Site map with ${widget.pins.length} places. '
               'The list below the map has the same places.',
           child: ColoredBox(
             color: const Color(0xFF151A16),
             child: AnimatedOpacity(
-            opacity: _placed ? 1 : 0,
-            duration: reduceMotion
-                ? Duration.zero
-                : const Duration(milliseconds: 260),
-            child: InteractiveViewer(
-            transformationController: _transform,
-            constrained: false,
-            minScale: _minScale,
-            maxScale: 5,
-            boundaryMargin: _margin,
-            child: SizedBox.fromSize(
-              size: map,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: <Widget>[
-                  Positioned(
-                    left: origin.dx,
-                    top: origin.dy,
-                    width: map.width,
-                    height: map.height,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTapUp: widget.onBackgroundTap == null
-                          ? null
-                          : (TapUpDetails d) => widget.onBackgroundTap!(
-                              Offset(
-                                (d.localPosition.dx / map.width).clamp(0, 1),
-                                (d.localPosition.dy / map.height).clamp(0, 1),
-                              ),
-                            ),
-                      child: _layers(reduceMotion),
+              opacity: _placed ? 1 : 0,
+              duration: reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 260),
+              child: Listener(
+                onPointerSignal: _onPointerSignal,
+                child: RawGestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  gestures: <Type, GestureRecognizerFactory>{
+                    _MapPanZoomRecognizer:
+                        GestureRecognizerFactoryWithHandlers<
+                          _MapPanZoomRecognizer
+                        >(() => _MapPanZoomRecognizer(debugOwner: this), (
+                          _MapPanZoomRecognizer r,
+                        ) {
+                          r
+                            ..onStart = _onScaleStart
+                            ..onUpdate = _onScaleUpdate
+                            ..onEnd = _onScaleEnd;
+                        }),
+                  },
+                  child: ClipRect(
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: <Widget>[
+                        Positioned(
+                          left: 0,
+                          top: 0,
+                          width: map.width,
+                          height: map.height,
+                          child: ValueListenableBuilder<Matrix4>(
+                            valueListenable: _transform,
+                            child: content,
+                            builder: (
+                              BuildContext context,
+                              Matrix4 m,
+                              Widget? child,
+                            ) => Transform(transform: m, child: child),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  // Pins counter-scale so they stay finger-sized while zoomed.
-                  ValueListenableBuilder<Matrix4>(
-                    valueListenable: _transform,
-                    builder: (BuildContext context, Matrix4 value, _) {
-                      final double inverse =
-                          1 / value.getMaxScaleOnAxis().clamp(1.0, 5.0);
-                      final List<FestivalMapPin> ordered =
-                          List<FestivalMapPin>.of(widget.pins)..sort(
-                            (a, b) => (a.id == widget.selectedId ? 1 : 0)
-                                .compareTo(b.id == widget.selectedId ? 1 : 0),
-                          );
-                      return Stack(
-                        clipBehavior: Clip.none,
-                        children: <Widget>[
-                          for (int i = 0; i < ordered.length; i++)
-                            Positioned(
-                              left: origin.dx + ordered[i].x * map.width - 24,
-                              top: origin.dy + ordered[i].y * map.height - 48,
-                              width: 48,
-                              height: 48,
-                              child: Transform.scale(
-                                scale: inverse,
-                                alignment: Alignment.bottomCenter,
-                                child: _MapPinMarker(
-                                  key: ValueKey<String>(ordered[i].id),
-                                  pin: ordered[i],
-                                  selected: ordered[i].id == widget.selectedId,
-                                  delay: reduceMotion
-                                      ? Duration.zero
-                                      : Duration(milliseconds: 40 * i),
-                                  onTap: widget.onPinTap == null
-                                      ? null
-                                      : () => widget.onPinTap!(ordered[i]),
-                                ),
-                              ),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                ],
+                ),
               ),
             ),
           ),
-          ),
-          ),
         );
       },
+    );
+  }
+}
+
+/// Pinch and drag on the map. It claims a one-finger drag after a short
+/// move, before the page's scroll does, so dragging the map moves the map
+/// rather than the page. Two fingers claim at once.
+class _MapPanZoomRecognizer extends ScaleGestureRecognizer {
+  _MapPanZoomRecognizer({super.debugOwner});
+
+  final Map<int, Offset> _downs = <int, Offset>{};
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    _downs[event.pointer] = event.position;
+    if (_downs.length >= 2) resolve(GestureDisposition.accepted);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    super.handleEvent(event);
+    if (event is PointerMoveEvent) {
+      final Offset? start = _downs[event.pointer];
+      if (start != null && (event.position - start).distance > kTouchSlop / 2) {
+        resolve(GestureDisposition.accepted);
+      }
+    } else if (event is PointerUpEvent || event is PointerCancelEvent) {
+      _downs.remove(event.pointer);
+    }
+  }
+
+  @override
+  void rejectGesture(int pointer) {
+    _downs.remove(pointer);
+    super.rejectGesture(pointer);
+  }
+
+  @override
+  String get debugDescription => 'map pan and zoom';
+}
+
+class _LocateButton extends StatelessWidget {
+  const _LocateButton({
+    required this.active,
+    required this.busy,
+    required this.onPressed,
+  });
+
+  final bool active;
+  final bool busy;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: const Color(0xFF21192C).withValues(alpha: .86),
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: PlutoColors.lilac.withValues(alpha: .25)),
+    ),
+    child: IconButton(
+      tooltip: 'Show where I am',
+      onPressed: busy ? null : onPressed,
+      icon: busy
+          ? const SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Icon(
+              active ? Icons.my_location : Icons.location_searching,
+              color: active ? const Color(0xFF5AA2FF) : null,
+            ),
+    ),
+  );
+}
+
+/// Where the viewer is on the map, as fractions of its width and height.
+@immutable
+class FestivalUserDot {
+  const FestivalUserDot({required this.x, required this.y, this.accuracy = 0});
+
+  final double x;
+  final double y;
+
+  /// GPS accuracy radius as a fraction of the map's width.
+  final double accuracy;
+}
+
+/// A blue dot with a slow pulse, like every maps app.
+class _UserDotMarker extends StatefulWidget {
+  const _UserDotMarker();
+
+  @override
+  State<_UserDotMarker> createState() => _UserDotMarkerState();
+}
+
+class _UserDotMarkerState extends State<_UserDotMarker>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1800),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pulse.stop();
+    } else if (!_pulse.isAnimating) {
+      _pulse.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'You are here',
+      child: IgnorePointer(
+        child: AnimatedBuilder(
+          animation: _pulse,
+          builder: (BuildContext context, _) => Stack(
+            alignment: Alignment.center,
+            children: <Widget>[
+              Container(
+                width: 14 + 14 * _pulse.value,
+                height: 14 + 14 * _pulse.value,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFF2F80ED)
+                      .withValues(alpha: .35 * (1 - _pulse.value)),
+                ),
+              ),
+              Container(
+                width: 16,
+                height: 16,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFF2F80ED),
+                  border: Border.all(color: Colors.white, width: 2.5),
+                  boxShadow: const <BoxShadow>[
+                    BoxShadow(color: Color(0x66000000), blurRadius: 6),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -721,7 +1163,11 @@ class _MapPinMarkerState extends State<_MapPinMarker>
               ),
               child: Align(
                 alignment: const Alignment(0, -.42),
-                child: Icon(type.icon, size: 18, color: const Color(0xFF1A1322)),
+                child: Icon(
+                  type.icon,
+                  size: 18,
+                  color: const Color(0xFF1A1322),
+                ),
               ),
             ),
           ),
@@ -818,7 +1264,9 @@ class _PinDetails extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   pin.title,
-                  style: text.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                  style: text.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
                 if (nowPlaying != null) ...<Widget>[
                   const SizedBox(height: 6),
@@ -906,18 +1354,19 @@ class FestivalPlaceholderMapPainter extends CustomPainter {
         height: h * .7,
       ),
       Paint()
-        ..shader = RadialGradient(
-          colors: <Color>[
-            const Color(0xFF3B4A2E).withValues(alpha: .95),
-            const Color(0xFF263524).withValues(alpha: 0),
-          ],
-        ).createShader(
-          Rect.fromCenter(
-            center: Offset(w * .48, h * .55),
-            width: w * .78,
-            height: h * .7,
-          ),
-        ),
+        ..shader =
+            RadialGradient(
+              colors: <Color>[
+                const Color(0xFF3B4A2E).withValues(alpha: .95),
+                const Color(0xFF263524).withValues(alpha: 0),
+              ],
+            ).createShader(
+              Rect.fromCenter(
+                center: Offset(w * .48, h * .55),
+                width: w * .78,
+                height: h * .7,
+              ),
+            ),
     );
     // Creek along the top right.
     final Path creek = Path()

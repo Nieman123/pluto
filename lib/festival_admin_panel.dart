@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -134,7 +135,7 @@ class _FestivalEditor extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 7,
+      length: 8,
       child: Column(
         children: <Widget>[
           const TabBar(
@@ -145,6 +146,7 @@ class _FestivalEditor extends StatelessWidget {
               Tab(text: 'Lineup'),
               Tab(text: 'Schedule'),
               Tab(text: 'Map'),
+              Tab(text: 'Vendors'),
               Tab(text: 'Info'),
               Tab(text: 'Updates'),
               Tab(text: 'Access'),
@@ -157,6 +159,7 @@ class _FestivalEditor extends StatelessWidget {
                 _LineupTab(festival: festival, repository: repository),
                 _ScheduleTab(festival: festival, repository: repository),
                 _MapTab(festival: festival, repository: repository),
+                _VendorsTab(festival: festival, repository: repository),
                 _InfoTab(festival: festival, repository: repository),
                 _UpdatesTab(festival: festival, repository: repository),
                 _AccessTab(festival: festival, repository: repository),
@@ -1282,6 +1285,284 @@ class _SetDialogState extends State<_SetDialog> {
 // -----------------------------------------------------------------------------
 // Info
 
+class _VendorsTab extends StatefulWidget {
+  const _VendorsTab({required this.festival, required this.repository});
+
+  final Festival festival;
+  final FestivalRepository repository;
+
+  @override
+  State<_VendorsTab> createState() => _VendorsTabState();
+}
+
+class _VendorsTabState extends State<_VendorsTab> {
+  late final Stream<List<FestivalVendor>> _vendors = widget.repository
+      .watchVendors(widget.festival.id, includeDrafts: true);
+  late final Stream<List<FestivalMapPin>> _pins = widget.repository
+      .watchMapPins(widget.festival.id, includeDrafts: true);
+  List<FestivalMapPin> _pinList = const <FestivalMapPin>[];
+  StreamSubscription<List<FestivalMapPin>>? _pinSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _pinSub = _pins.listen((List<FestivalMapPin> pins) {
+      if (mounted) setState(() => _pinList = pins);
+    }, onError: (Object _) {});
+  }
+
+  @override
+  void dispose() {
+    _pinSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _edit([FestivalVendor? vendor]) async {
+    final Map<String, dynamic>? result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (BuildContext context) => _VendorDialog(
+        festivalId: widget.festival.id,
+        vendor: vendor,
+        pins: _pinList,
+      ),
+    );
+    if (result == null) return;
+    if (result['_delete'] == true && vendor != null) {
+      await widget.repository.deleteContent(
+        widget.festival.id,
+        'vendors',
+        vendor.id,
+      );
+      return;
+    }
+    await widget.repository.saveContent(
+      widget.festival.id,
+      'vendors',
+      vendor?.id,
+      result,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _ContentList<FestivalVendor>(
+      stream: _vendors,
+      addLabel: 'Add vendor',
+      onAdd: _edit,
+      empty:
+          'No vendors yet. Turn on "Food & vendors" in Settings when the list is ready.',
+      itemBuilder: (FestivalVendor v) => ListTile(
+        leading: CircleAvatar(child: Icon(v.category.icon)),
+        title: Text(v.name),
+        subtitle: Text(
+          <String>[
+            v.category.label,
+            if (v.hours.isNotEmpty) v.hours,
+            if (v.mapPinId.isNotEmpty) 'On map',
+            if (v.isPublished) 'Published' else 'Draft',
+          ].join(' · '),
+        ),
+        onTap: () => _edit(v),
+        trailing: _DeleteButton(
+          onDelete: () => widget.repository.deleteContent(
+            widget.festival.id,
+            'vendors',
+            v.id,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _VendorDialog extends StatefulWidget {
+  const _VendorDialog({
+    required this.festivalId,
+    required this.pins,
+    this.vendor,
+  });
+
+  final String festivalId;
+  final FestivalVendor? vendor;
+  final List<FestivalMapPin> pins;
+
+  @override
+  State<_VendorDialog> createState() => _VendorDialogState();
+}
+
+class _VendorDialogState extends State<_VendorDialog> {
+  late final TextEditingController _name = TextEditingController(
+    text: widget.vendor?.name,
+  );
+  late final TextEditingController _description = TextEditingController(
+    text: widget.vendor?.description,
+  );
+  late final TextEditingController _menu = TextEditingController(
+    text: widget.vendor?.menu,
+  );
+  late final TextEditingController _hours = TextEditingController(
+    text: widget.vendor?.hours,
+  );
+  late final TextEditingController _image = TextEditingController(
+    text: widget.vendor?.imageUrl,
+  );
+  late final TextEditingController _order = TextEditingController(
+    text: '${widget.vendor?.sortOrder ?? 0}',
+  );
+  late FestivalVendorCategory _category =
+      widget.vendor?.category ?? FestivalVendorCategory.food;
+  late final Set<String> _dietary = <String>{...?widget.vendor?.dietary};
+  late String _pinId = widget.vendor?.mapPinId ?? '';
+  late bool _published = widget.vendor?.isPublished ?? false;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _description.dispose();
+    _menu.dispose();
+    _hours.dispose();
+    _image.dispose();
+    _order.dispose();
+    super.dispose();
+  }
+
+  Future<void> _upload() async {
+    final String? url = await _pickAndUpload(
+      context,
+      festivalId: widget.festivalId,
+      folder: 'vendors',
+    );
+    if (url != null) setState(() => _image.text = url);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool pinKnown =
+        _pinId.isEmpty || widget.pins.any((FestivalMapPin p) => p.id == _pinId);
+    return _FormDialog(
+      title: widget.vendor == null ? 'Add vendor' : 'Edit vendor',
+      deleteLabel: widget.vendor == null ? null : 'Delete vendor',
+      onSave: () {
+        if (_name.text.trim().isEmpty) return null;
+        return <String, dynamic>{
+          'name': _name.text.trim(),
+          'category': _category.name,
+          'description': _description.text.trim(),
+          'menu': _menu.text.trim(),
+          'hours': _hours.text.trim(),
+          'imageUrl': _image.text.trim(),
+          'mapPinId': pinKnown ? _pinId : '',
+          'dietary': <String>[
+            for (final String tag in festivalDietaryTags)
+              if (_dietary.contains(tag)) tag,
+          ],
+          'isPublished': _published,
+          'sortOrder': int.tryParse(_order.text.trim()) ?? 0,
+        };
+      },
+      children: <Widget>[
+        _field(_name, 'Name', hint: 'Taco Truck'),
+        DropdownButtonFormField<FestivalVendorCategory>(
+          initialValue: _category,
+          decoration: const InputDecoration(labelText: 'Type'),
+          items: <DropdownMenuItem<FestivalVendorCategory>>[
+            for (final FestivalVendorCategory c
+                in FestivalVendorCategory.values)
+              DropdownMenuItem<FestivalVendorCategory>(
+                value: c,
+                child: Row(
+                  children: <Widget>[
+                    Icon(c.icon, size: 20),
+                    const SizedBox(width: 10),
+                    Text(c.label),
+                  ],
+                ),
+              ),
+          ],
+          onChanged: (FestivalVendorCategory? c) =>
+              setState(() => _category = c ?? _category),
+        ),
+        const SizedBox(height: 10),
+        _field(_hours, 'Hours', hint: 'Fri–Sun, noon to 2 AM'),
+        _field(_description, 'About', lines: 3),
+        _field(
+          _menu,
+          'Menu',
+          hint: 'One item per line, e.g.\nVeggie burrito – \$12\nHorchata – \$5',
+          lines: 5,
+        ),
+        const Padding(
+          padding: EdgeInsets.only(bottom: 6),
+          child: Text('Dietary options'),
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: <Widget>[
+            for (final String tag in festivalDietaryTags)
+              FilterChip(
+                label: Text(tag),
+                selected: _dietary.contains(tag),
+                onSelected: (bool on) => setState(() {
+                  if (on) {
+                    _dietary.add(tag);
+                  } else {
+                    _dietary.remove(tag);
+                  }
+                }),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          initialValue: pinKnown ? _pinId : '',
+          decoration: const InputDecoration(
+            labelText: 'Map pin',
+            helperText: 'Adds "Show on map". Place the pin in the Map tab.',
+          ),
+          items: <DropdownMenuItem<String>>[
+            const DropdownMenuItem<String>(value: '', child: Text('None')),
+            for (final FestivalMapPin pin in widget.pins)
+              DropdownMenuItem<String>(
+                value: pin.id,
+                child: Row(
+                  children: <Widget>[
+                    Icon(pin.type.icon, color: pin.type.color, size: 20),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(pin.title, overflow: TextOverflow.ellipsis),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+          onChanged: (String? id) => setState(() => _pinId = id ?? ''),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: <Widget>[
+            Expanded(child: _field(_image, 'Photo or logo URL')),
+            const SizedBox(width: 8),
+            IconButton(
+              tooltip: 'Upload photo',
+              onPressed: _upload,
+              icon: const Icon(Icons.upload),
+            ),
+          ],
+        ),
+        _field(_order, 'Sort order', number: true),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Published'),
+          subtitle: const Text('Drafts are only visible to admins.'),
+          value: _published,
+          onChanged: (bool v) => setState(() => _published = v),
+        ),
+      ],
+    );
+  }
+}
+
 class _InfoTab extends StatelessWidget {
   const _InfoTab({required this.festival, required this.repository});
 
@@ -1709,12 +1990,17 @@ class _FormDialog extends StatelessWidget {
     required this.children,
     required this.onSave,
     this.error = '',
+    this.deleteLabel,
   });
 
   final String title;
   final List<Widget> children;
   final Map<String, dynamic>? Function() onSave;
   final String error;
+
+  /// When set, shows a delete button that asks first, then closes the
+  /// dialog with `{'_delete': true}`.
+  final String? deleteLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -1738,6 +2024,26 @@ class _FormDialog extends StatelessWidget {
         ),
       ),
       actions: <Widget>[
+        if (deleteLabel != null)
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.error,
+            ),
+            onPressed: () async {
+              final NavigatorState navigator = Navigator.of(context);
+              final bool? ok = await _confirm(
+                context,
+                title: '$deleteLabel?',
+                body: 'This can’t be undone.',
+                action: 'Delete',
+              );
+              if (ok == true) {
+                navigator.pop(<String, dynamic>{'_delete': true});
+              }
+            },
+            icon: const Icon(Icons.delete_outline),
+            label: Text(deleteLabel!),
+          ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
@@ -1983,6 +2289,16 @@ class _MapTabState extends State<_MapTab> {
   late final TextEditingController _directions = TextEditingController(
     text: widget.festival.directionsUrl,
   );
+  late final TextEditingController _topLeft = TextEditingController(
+    text: widget.festival.mapBounds == null
+        ? ''
+        : '${widget.festival.mapBounds!.north}, ${widget.festival.mapBounds!.west}',
+  );
+  late final TextEditingController _bottomRight = TextEditingController(
+    text: widget.festival.mapBounds == null
+        ? ''
+        : '${widget.festival.mapBounds!.south}, ${widget.festival.mapBounds!.east}',
+  );
   late final Stream<List<FestivalMapPin>> _pins = widget.repository
       .watchMapPins(widget.festival.id, includeDrafts: true);
 
@@ -1994,7 +2310,43 @@ class _MapTabState extends State<_MapTab> {
   @override
   void dispose() {
     _directions.dispose();
+    _topLeft.dispose();
+    _bottomRight.dispose();
     super.dispose();
+  }
+
+  Future<void> _saveBounds() async {
+    if (_topLeft.text.trim().isEmpty && _bottomRight.text.trim().isEmpty) {
+      await widget.repository.saveFestival(
+        widget.festival.id,
+        <String, dynamic>{'mapBounds': FieldValue.delete()},
+      );
+      if (mounted) setState(() => _message = 'GPS dot turned off.');
+      return;
+    }
+    final ({double lat, double lng})? a = parseLatLng(_topLeft.text);
+    final ({double lat, double lng})? b = parseLatLng(_bottomRight.text);
+    final FestivalMapBounds? bounds = a == null || b == null
+        ? null
+        : FestivalMapBounds.tryCreate(
+            north: a.lat,
+            west: a.lng,
+            south: b.lat,
+            east: b.lng,
+          );
+    if (bounds == null) {
+      setState(
+        () => _message =
+            'Check the corners: top-left must be north-west of bottom-right, '
+            'written like 35.6012, -82.5543.',
+      );
+      return;
+    }
+    await widget.repository.saveFestival(
+      widget.festival.id,
+      <String, dynamic>{'mapBounds': bounds.toJson()},
+    );
+    if (mounted) setState(() => _message = 'GPS corners saved.');
   }
 
   Future<void> _uploadMap() async {
@@ -2081,6 +2433,15 @@ class _MapTabState extends State<_MapTab> {
       builder: (BuildContext context) => _PinDialog(pin: pin),
     );
     if (result == null) return;
+    if (result['_delete'] == true && pin != null) {
+      await widget.repository.deleteContent(
+        widget.festival.id,
+        'mapPins',
+        pin.id,
+      );
+      if (mounted) setState(() => _message = 'Pin deleted.');
+      return;
+    }
     await widget.repository.saveContent(
       widget.festival.id,
       'mapPins',
@@ -2223,6 +2584,30 @@ class _MapTabState extends State<_MapTab> {
               ],
             ),
             _Section(
+              title: 'You are here (GPS)',
+              subtitle:
+                  'Lets people see a blue dot for where they are. In Google Maps, long-press the spot that matches the top-left corner of your satellite photo and copy the numbers, then do the same for the bottom-right corner. The photo must be north-up. Leave both empty to turn it off.',
+              children: <Widget>[
+                _field(
+                  _topLeft,
+                  'Top-left corner',
+                  hint: '35.6012, -82.5543',
+                ),
+                _field(
+                  _bottomRight,
+                  'Bottom-right corner',
+                  hint: '35.5968, -82.5487',
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton(
+                    onPressed: _saveBounds,
+                    child: const Text('Save corners'),
+                  ),
+                ),
+              ],
+            ),
+            _Section(
               title: 'Pins (${pins.length})',
               children: <Widget>[
                 if (pins.isEmpty) const Text('No pins yet. Tap the map to add one.'),
@@ -2293,6 +2678,7 @@ class _PinDialogState extends State<_PinDialog> {
   Widget build(BuildContext context) {
     return _FormDialog(
       title: widget.pin == null ? 'New pin' : 'Edit pin',
+      deleteLabel: widget.pin == null ? null : 'Delete pin',
       onSave: () => _title.text.trim().isEmpty
           ? null
           : <String, dynamic>{

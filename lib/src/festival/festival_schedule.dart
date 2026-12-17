@@ -156,3 +156,10 @@ String festivalDateRange(DateTime? start, DateTime? end) {
       : festivalShortDate(last);
   return '${festivalShortDate(start)} – $endLabel, ${last.year}';
 }
+
+/// The calendar feed of someone's starred sets, served by the site.
+Uri festivalCalendarUri(Uri site, String festivalId, Iterable<String> setIds) =>
+    site.replace(
+      path: '/festival-calendar/$festivalId.ics',
+      queryParameters: <String, String>{'sets': setIds.join(',')},
+    );

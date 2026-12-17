@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Timestamp } = require('firebase-admin/firestore');
-const { pushFestivalUpdate, sendSetReminders, shouldPushUpdate, updateAudience, deletePushTokens } = require('../lib/festival-push');
+const { pushFestivalUpdate, pushSetChange, sendSetReminders, setSlotKey, shouldPushUpdate, updateAudience, deletePushTokens } = require('../lib/festival-push');
 
 // In-memory Firestore stand-in with subcollections, the filters these
 // workers use, updates and transactions.
@@ -124,4 +124,50 @@ test('account deletion removes device tokens', async () => {
   const db = fakeDb({ 'pushTokens/k1': { uid: 'a', token: 't' }, 'pushTokens/k2': { uid: 'b', token: 'u' } });
   await deletePushTokens(db, 'a');
   assert.deepEqual([...db.data.keys()], ['pushTokens/k2']);
+});
+
+test('moving a starred set tells the people who starred it, once per new slot', async () => {
+  const base = Date.UTC(2027, 8, 18, 2, 0); // Fri Sep 17, 10:00 PM in New York
+  const at = minutes => Timestamp.fromMillis(base + minutes * 60_000);
+  const before = { title: 'Citron', stageId: 'main', startAt: at(0), isPublished: true };
+  const after = { ...before, startAt: at(90) };
+  const db = fakeDb({
+    'festivals/mf': live,
+    'festivals/mf/stages/main': { name: 'Main Stage' },
+    'festivals/mf/stages/grove': { name: 'Grove Stage' },
+    'festivals/mf/sets/s1': after,
+    'festivalFavorites/mf_a': { uid: 'a', festivalId: 'mf', setIds: ['s1'] },
+    'festivalFavorites/mf_b': { uid: 'b', festivalId: 'mf', setIds: ['s9'] },
+    'pushTokens/k1': { uid: 'a', token: 'tok-a' },
+    'pushTokens/k2': { uid: 'b', token: 'tok-b' },
+  });
+  const { calls, send } = recorder();
+  assert.equal(await pushSetChange(db, 'mf', 's1', before, after, send), 1);
+  assert.deepEqual(calls.map(c => [c.tokens, c.message.title, c.message.body]), [[['tok-a'], 'Time change: Citron', 'Now Fri 11:30 PM on Main Stage (was Fri 10:00 PM)']]);
+  // A retry, or the worker's own write, sends nothing more.
+  assert.equal(await pushSetChange(db, 'mf', 's1', before, after, send), null);
+
+  const grove = { ...after, stageId: 'grove' };
+  db.data.set('festivals/mf/sets/s1', grove);
+  assert.equal(await pushSetChange(db, 'mf', 's1', after, grove, send), 1);
+  assert.equal(calls[1].message.title, 'Stage change: Citron');
+  assert.equal(calls[1].message.body, 'Now Fri 11:30 PM on Grove Stage (was Main Stage)');
+});
+
+test('set changes stay quiet for drafts, notes edits and festivals not live', async () => {
+  const set = { title: 'Citron', stageId: 'main', startAt: Timestamp.fromMillis(0), isPublished: true };
+  assert.equal(setSlotKey({ ...set, isPublished: false }), null);
+  assert.equal(setSlotKey(set), setSlotKey({ ...set, notes: 'b2b now' }));
+  const moved = { ...set, startAt: Timestamp.fromMillis(3_600_000) };
+  const db = fakeDb({
+    'festivals/mf': { ...live, status: 'upcoming' },
+    'festivals/mf/sets/s1': moved,
+    'festivalFavorites/mf_a': { uid: 'a', festivalId: 'mf', setIds: ['s1'] },
+    'pushTokens/k1': { uid: 'a', token: 'tok-a' },
+  });
+  const { calls, send } = recorder();
+  assert.equal(await pushSetChange(db, 'mf', 's1', set, { ...set, notes: 'x' }, send), null);
+  assert.equal(await pushSetChange(db, 'mf', 's1', { ...set, isPublished: false }, moved, send), null);
+  assert.equal(await pushSetChange(db, 'mf', 's1', set, moved, send), 0);
+  assert.equal(calls.length, 0);
 });

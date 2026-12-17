@@ -16,12 +16,13 @@ import { androidLinkStatements } from './android-links';
 import { iosLinkAssociation } from './ios-links';
 export { accountDeletionWorker, accountDeletionMaintenance } from './account-deletion-workers';
 export { festivalTicketAccessWorker, festivalOrderAccessWorker, festivalAccessBackfillWorker } from './festival-access';
-export { festivalUpdatePushWorker, festivalSetReminderWorker } from './festival-push';
+export { festivalUpdatePushWorker, festivalSetReminderWorker, festivalSetChangePushWorker } from './festival-push';
 import { legalRouter } from './legal-pages';
 export { ticketingFinancialWorker, ticketingFinancialBackfillWorker, ticketingMaintenance, ticketingCheckoutExpiry, ticketingWebhookWorker, ticketingEmailWorker, ticketingCampaignWorker, ticketingRecoveryRequestWorker, ticketingCommunicationMaintenance, ticketingEmailMaintenance, ticketingHealthMaintenance } from './ticketing/workers';
 import { normalizeRental, groupRentals, rentalContactEmail, type PublicRental } from './rentals-data';
 import { seedRentals } from './rentals-seed';
 import { securityHeaders } from './security-headers';
+import { loadFestivalCalendar, parseSetIds } from './festival-calendar';
 import { loadHomepageEvents } from './public-events';
 import {
   docsForLinks,
@@ -170,6 +171,19 @@ app.get('/.well-known/assetlinks.json', (_request, response) => {
 app.get('/.well-known/apple-app-site-association', (_request, response) => {
   response.type('application/json').set('Cache-Control', 'public, max-age=300')
     .json(iosLinkAssociation(deploymentConfig().environment));
+});
+
+app.get('/festival-calendar/:file', async (request: Request, response: Response) => {
+  const match = /^([A-Za-z0-9_-]{1,64})\.ics$/.exec(String(request.params.file || ''));
+  const ics = match ? await loadFestivalCalendar(db, match[1], parseSetIds(request.query.sets), deploymentConfig().baseUrl) : null;
+  if (!ics) {
+    response.status(404).type('text/plain').set('Cache-Control', 'no-store').send('This schedule is not available.');
+    return;
+  }
+  response.status(200).type('text/calendar; charset=utf-8')
+    .set('Cache-Control', 'public, max-age=300')
+    .set('Content-Disposition', `inline; filename="${match![1]}.ics"`)
+    .send(ics);
 });
 
 app.get("/", async (_request: Request, response: Response) => {

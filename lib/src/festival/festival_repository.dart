@@ -341,6 +341,17 @@ class FestivalRepository {
               ..sort(FestivalMapPin.compare),
       );
 
+  Stream<List<FestivalVendor>> watchVendors(
+    String festivalId, {
+    required bool includeDrafts,
+  }) => _published(festivalId, 'vendors', includeDrafts: includeDrafts)
+      .snapshots()
+      .map(
+        (snap) =>
+            snap.docs.map(FestivalVendor.fromSnapshot).toList()
+              ..sort(FestivalVendor.compare),
+      );
+
   Future<String> saveContent(
     String festivalId,
     String collection,

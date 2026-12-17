@@ -4,18 +4,22 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'src/background/pluto_background.dart';
 import 'src/event_checkout_link.dart';
 import 'src/festival/festival_image_cache.dart';
+import 'src/festival/festival_lineup.dart';
 import 'src/festival/festival_map.dart';
 import 'src/festival/festival_models.dart';
 import 'src/festival/festival_repository.dart';
 import 'src/festival/festival_schedule.dart';
 import 'src/festival/festival_schedule_grid.dart';
 import 'src/festival/festival_session.dart';
+import 'src/festival/festival_vendors.dart';
 import 'src/festival/replay_stream.dart';
 import 'src/html_open_link.dart';
+import 'src/native_environment.dart';
 import 'src/nav_bar/nav_bar.dart';
 import 'src/theme/pluto_ui.dart';
 
@@ -180,7 +184,7 @@ class _FestivalPicker extends StatelessWidget {
 // -----------------------------------------------------------------------------
 // Hub
 
-enum _HubSection { overview, lineup, schedule, map, info, updates }
+enum _HubSection { overview, lineup, schedule, map, vendors, info, updates }
 
 extension on _HubSection {
   String get label => switch (this) {
@@ -188,6 +192,7 @@ extension on _HubSection {
     _HubSection.lineup => 'Lineup',
     _HubSection.schedule => 'Schedule',
     _HubSection.map => 'Map',
+    _HubSection.vendors => 'Food & vendors',
     _HubSection.info => 'Info',
     _HubSection.updates => 'Updates',
   };
@@ -197,6 +202,7 @@ extension on _HubSection {
     _HubSection.lineup => Icons.queue_music,
     _HubSection.schedule => Icons.schedule,
     _HubSection.map => Icons.map_outlined,
+    _HubSection.vendors => Icons.restaurant,
     _HubSection.info => Icons.menu_book_outlined,
     _HubSection.updates => Icons.campaign_outlined,
   };
@@ -206,6 +212,7 @@ extension on _HubSection {
     _HubSection.lineup => FestivalFeature.lineup,
     _HubSection.schedule => FestivalFeature.schedule,
     _HubSection.map => FestivalFeature.map,
+    _HubSection.vendors => FestivalFeature.vendors,
     _HubSection.info => FestivalFeature.info,
     _HubSection.updates => FestivalFeature.updates,
   };
@@ -244,7 +251,12 @@ class _FestivalHubState extends State<_FestivalHub> {
   Stream<List<FestivalUpdate>>? _updates;
   // ignore: use_late_for_private_fields_and_variables
   Stream<List<FestivalMapPin>>? _mapPins;
+  // ignore: use_late_for_private_fields_and_variables
+  Stream<List<FestivalVendor>>? _vendors;
   Stream<Set<String>>? _favorites;
+
+  /// A pin to select when the map opens ("Show on map" from a vendor).
+  String? _focusPinId;
   StreamSubscription<List<ConnectivityResult>>? _connectivity;
   StreamSubscription<List<FestivalArtist>>? _prefetch;
   bool _offline = false;
@@ -287,6 +299,9 @@ class _FestivalHubState extends State<_FestivalHub> {
     }
     if (_canRead(FestivalFeature.map)) {
       _mapPins = _replay(_repository.watchMapPins(id, includeDrafts: drafts));
+    }
+    if (_canRead(FestivalFeature.vendors)) {
+      _vendors = _replay(_repository.watchVendors(id, includeDrafts: drafts));
     }
     _watchConnectivity();
     _saveImagesForOffline();
@@ -392,6 +407,84 @@ class _FestivalHubState extends State<_FestivalHub> {
     }
   }
 
+  /// Starred sets can go to a calendar app only when the schedule is public:
+  /// the feed is served without sign-in.
+  bool get _canExportCalendar =>
+      _festival.status == FestivalStatus.live &&
+      _festival.feature(FestivalFeature.schedule).published &&
+      !_festival.feature(FestivalFeature.schedule).holdersOnly;
+
+  void _addToCalendar(Set<String> starred) {
+    final List<String> ids = starred.toList()..sort();
+    final Uri feed = festivalCalendarUri(ticketingBaseUri(), _festival.id, ids);
+    final Uri webcal = feed.replace(scheme: 'webcal');
+    Future<void> open(Uri uri) async {
+      Navigator.of(context).pop();
+      final bool ok = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+        webOnlyWindowName: '_blank',
+      );
+      if (!ok) _snack('Could not open your calendar app.');
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (BuildContext sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Text(
+                  'Add ${ids.length} starred ${ids.length == 1 ? 'set' : 'sets'} to your calendar',
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(8, 6, 8, 10),
+                child: Text(
+                  'Subscribing keeps set times up to date if they change. '
+                  'Star more sets later? Add them again.',
+                  style: TextStyle(color: PlutoColors.muted, height: 1.35),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.event_available),
+                title: const Text('Apple Calendar or Outlook'),
+                subtitle: const Text('Subscribe'),
+                onTap: () => open(webcal),
+              ),
+              ListTile(
+                leading: const Icon(Icons.calendar_month),
+                title: const Text('Google Calendar'),
+                subtitle: const Text('Subscribe'),
+                onTap: () => open(
+                  Uri.https('calendar.google.com', '/calendar/render', <String, String>{
+                    'cid': webcal.toString(),
+                  }),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.download),
+                title: const Text('Download calendar file'),
+                subtitle: const Text('.ics, a one-time copy'),
+                onTap: () => open(feed),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _toggleFollow() async {
     if (widget.uid == null) {
       context.go('/sign-up');
@@ -430,7 +523,10 @@ class _FestivalHubState extends State<_FestivalHub> {
   /// Opens a section from the top of the page (the overview's buttons sit
   /// at the bottom, so staying scrolled down would hide the new section).
   void _select(_HubSection section) {
-    setState(() => _section = section);
+    setState(() {
+      _section = section;
+      if (section != _HubSection.map) _focusPinId = null;
+    });
     if (!_scroll.hasClients || _scroll.offset == 0) return;
     if (MediaQuery.disableAnimationsOf(context)) {
       _scroll.jumpTo(0);
@@ -704,6 +800,7 @@ class _FestivalHubState extends State<_FestivalHub> {
       _HubSection.lineup => _buildLineup(context),
       _HubSection.schedule => _buildSchedule(context),
       _HubSection.map => _buildMap(context),
+      _HubSection.vendors => _buildVendors(context),
       _HubSection.info => _buildInfo(context),
       _HubSection.updates => _buildUpdates(context),
     };
@@ -715,6 +812,7 @@ class _FestivalHubState extends State<_FestivalHub> {
         FestivalFeature.lineup,
         FestivalFeature.schedule,
         FestivalFeature.map,
+        FestivalFeature.vendors,
         FestivalFeature.info,
         FestivalFeature.updates,
       ])
@@ -918,36 +1016,11 @@ class _FestivalHubState extends State<_FestivalHub> {
             body: 'Artists will show up here as they’re announced.',
           );
         }
-        return LayoutBuilder(
-          builder: (BuildContext context, BoxConstraints constraints) {
-            final int columns = constraints.maxWidth >= 900
-                ? 4
-                : constraints.maxWidth >= 560
-                ? 3
-                : 2;
-            const double gap = 12;
-            final double width =
-                (constraints.maxWidth - gap * (columns - 1)) / columns;
-            return Wrap(
-              spacing: gap,
-              runSpacing: gap,
-              children: <Widget>[
-                for (int i = 0; i < artists.length; i++)
-                  SizedBox(
-                    width: width,
-                    child: PlutoEntrance(
-                      delay: Duration(milliseconds: 35 * (i % 12)),
-                      child: _ArtistCard(
-                        artist: artists[i],
-                        accent: _accent,
-                        showDraft: _isAdmin && !artists[i].isPublished,
-                        onTap: () => _showArtist(context, artists[i]),
-                      ),
-                    ),
-                  ),
-              ],
-            );
-          },
+        return _LineupView(
+          artists: artists,
+          accent: _accent,
+          showDrafts: _isAdmin,
+          onOpen: (FestivalArtist artist) => _showArtist(context, artist),
         );
       },
     );
@@ -1225,6 +1298,9 @@ class _FestivalHubState extends State<_FestivalHub> {
                             favorites: fav.data ?? const <String>{},
                             signedIn: true,
                             onToggleFavorite: _toggleFavorite,
+                            onAddToCalendar: _canExportCalendar
+                                ? _addToCalendar
+                                : null,
                             onOpenSet: (FestivalSet set) =>
                                 _showSet(context, set, stages, artists),
                           ),
@@ -1241,9 +1317,11 @@ class _FestivalHubState extends State<_FestivalHub> {
       builder: (List<FestivalMapPin> pins) {
         Widget view(String? Function(FestivalMapPin)? describe) =>
             FestivalMapView(
+              key: ValueKey<String?>(_focusPinId),
               festival: _festival,
               pins: pins,
               describeStage: describe,
+              initialPinId: _focusPinId,
             );
         if (_sets == null || _stages == null) return view(null);
         // Stage pins say what's on there now, matched by stage name.
@@ -1274,6 +1352,33 @@ class _FestivalHubState extends State<_FestivalHub> {
                           : 'Up next: ${next.title} at ${festivalTimeLabel(next.startAt!)}';
                     }),
               ),
+        );
+      },
+    );
+  }
+
+  Widget _buildVendors(BuildContext context) {
+    return _StreamSection<List<FestivalVendor>>(
+      stream: _vendors!,
+      builder: (List<FestivalVendor> vendors) {
+        if (vendors.isEmpty) {
+          return const _EmptyPanel(
+            icon: Icons.restaurant,
+            title: 'Vendors coming soon',
+            body: 'Food trucks, drinks and merch will be listed here.',
+          );
+        }
+        final bool canMap = _mapPins != null;
+        return FestivalVendorList(
+          vendors: vendors,
+          accent: _accent,
+          showDrafts: _isAdmin,
+          onShowOnMap: canMap
+              ? (FestivalVendor vendor) {
+                  setState(() => _focusPinId = vendor.mapPinId);
+                  _select(_HubSection.map);
+                }
+              : null,
         );
       },
     );
@@ -1340,7 +1445,11 @@ class _ScheduleView extends StatefulWidget {
     required this.signedIn,
     required this.onToggleFavorite,
     required this.onOpenSet,
+    this.onAddToCalendar,
   });
+
+  /// Offered in "My schedule" when the starred sets can go to a calendar.
+  final ValueChanged<Set<String>>? onAddToCalendar;
 
   final List<FestivalSet> sets;
   final List<FestivalStage> stages;
@@ -1480,6 +1589,20 @@ class _ScheduleViewState extends State<_ScheduleView> {
                 ),
           ],
         ),
+        if (_mineOnly &&
+            widget.onAddToCalendar != null &&
+            widget.favorites.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: TextButton.icon(
+                onPressed: () => widget.onAddToCalendar!(widget.favorites),
+                icon: const Icon(Icons.event_available, size: 20),
+                label: const Text('Add my schedule to my calendar'),
+              ),
+            ),
+          ),
         const SizedBox(height: 14),
         if (clashes.isNotEmpty)
           Padding(
@@ -1589,6 +1712,149 @@ class _ScheduleViewState extends State<_ScheduleView> {
   }
 
   String _title(FestivalSet set) => _setTitle(set, widget.artists);
+}
+
+/// The lineup grid with search and genre chips.
+class _LineupView extends StatefulWidget {
+  const _LineupView({
+    required this.artists,
+    required this.accent,
+    required this.showDrafts,
+    required this.onOpen,
+  });
+
+  final List<FestivalArtist> artists;
+  final Color accent;
+  final bool showDrafts;
+  final ValueChanged<FestivalArtist> onOpen;
+
+  @override
+  State<_LineupView> createState() => _LineupViewState();
+}
+
+class _LineupViewState extends State<_LineupView> {
+  final TextEditingController _search = TextEditingController();
+  String _query = '';
+  String? _genre;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final List<String> genres = festivalLineupGenres(widget.artists);
+    final String? genre = genres.contains(_genre) ? _genre : null;
+    final List<FestivalArtist> visible = widget.artists
+        .where(
+          (FestivalArtist a) =>
+              festivalArtistMatches(a, query: _query, genre: genre),
+        )
+        .toList(growable: false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (widget.artists.length > 6)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: TextField(
+              controller: _search,
+              textInputAction: TextInputAction.search,
+              onChanged: (String value) => setState(() => _query = value),
+              decoration: InputDecoration(
+                hintText: 'Search artists',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.close),
+                        onPressed: () {
+                          _search.clear();
+                          setState(() => _query = '');
+                        },
+                      ),
+              ),
+            ),
+          ),
+        if (genres.length > 1)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: <Widget>[
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: const Text('All'),
+                      selected: genre == null,
+                      selectedColor: widget.accent.withValues(alpha: 0.28),
+                      onSelected: (_) => setState(() => _genre = null),
+                    ),
+                  ),
+                  for (final String g in genres)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(g),
+                        selected: genre == g,
+                        selectedColor: widget.accent.withValues(alpha: 0.28),
+                        onSelected: (bool on) =>
+                            setState(() => _genre = on ? g : null),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        if (visible.isEmpty)
+          _EmptyPanel(
+            icon: Icons.search_off,
+            title: 'No artists match',
+            body: genre == null
+                ? 'Try a different spelling.'
+                : 'Try another genre or clear the search.',
+          )
+        else
+          LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              final int columns = constraints.maxWidth >= 900
+                  ? 4
+                  : constraints.maxWidth >= 560
+                  ? 3
+                  : 2;
+              const double gap = 12;
+              final double width =
+                  (constraints.maxWidth - gap * (columns - 1)) / columns;
+              return Wrap(
+                spacing: gap,
+                runSpacing: gap,
+                children: <Widget>[
+                  for (int i = 0; i < visible.length; i++)
+                    SizedBox(
+                      key: ValueKey<String>(visible[i].id),
+                      width: width,
+                      child: PlutoEntrance(
+                        delay: Duration(milliseconds: 35 * (i % 12)),
+                        child: _ArtistCard(
+                          artist: visible[i],
+                          accent: widget.accent,
+                          showDraft:
+                              widget.showDrafts && !visible[i].isPublished,
+                          onTap: () => widget.onOpen(visible[i]),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+      ],
+    );
+  }
 }
 
 String _setTitle(FestivalSet set, List<FestivalArtist> artists) {
