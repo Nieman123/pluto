@@ -1131,25 +1131,18 @@ class _AdminPageState extends State<AdminPage> {
     return localPart;
   }
 
-  bool _isDarkTheme(BuildContext context) {
-    return Theme.of(context).brightness == Brightness.dark;
-  }
+  // Admin stays dark in either app theme: dark plum buttons, light text.
+  Color _adminFilledButtonBackground(BuildContext context) =>
+      const Color(0xFF2A2136);
 
-  Color _adminFilledButtonBackground(BuildContext context) {
-    return _isDarkTheme(context)
-        ? const Color(0xFFF3EFF7)
-        : const Color(0xFF121212);
-  }
-
-  Color _adminFilledButtonForeground(BuildContext context) {
-    return _isDarkTheme(context) ? const Color(0xFF6D55B4) : Colors.white;
-  }
+  Color _adminFilledButtonForeground(BuildContext context) =>
+      const Color(0xFFF7F2FF);
 
   ThemeData _adminPageTheme(BuildContext context) {
     final ThemeData baseTheme = Theme.of(context);
     // Admin cards and PlutoBackground stay dark in either app theme.
-    const Color filledBackground = Color(0xFFF3EFF7);
-    const Color filledForeground = Color(0xFF6D55B4);
+    const Color filledBackground = Color(0xFF2A2136);
+    const Color filledForeground = Color(0xFFF7F2FF);
     const Color outlinedForeground = Colors.white;
     const Color outlinedBorder = Colors.white60;
     const Color textForeground = Color(0xFFF3EFF7);
@@ -1168,6 +1161,7 @@ class _AdminPageState extends State<AdminPage> {
         style: ElevatedButton.styleFrom(
           backgroundColor: filledBackground,
           foregroundColor: filledForeground,
+          side: const BorderSide(color: Color(0x38D4B2FF)),
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
           shape: RoundedRectangleBorder(
@@ -1194,7 +1188,6 @@ class _AdminPageState extends State<AdminPage> {
   }
 
   ButtonStyle _adminQuickActionStyle(BuildContext context) {
-    final bool isDark = _isDarkTheme(context);
     return ElevatedButton.styleFrom(
       backgroundColor: _adminFilledButtonBackground(context),
       foregroundColor: _adminFilledButtonForeground(context),
@@ -1203,9 +1196,7 @@ class _AdminPageState extends State<AdminPage> {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
       ),
-      side: isDark
-          ? null
-          : BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+      side: const BorderSide(color: Color(0x38D4B2FF)),
     );
   }
 
@@ -1214,9 +1205,7 @@ class _AdminPageState extends State<AdminPage> {
     required AdminSection section,
   }) {
     final Color foregroundColor = _adminFilledButtonForeground(context);
-    final Color secondaryColor = foregroundColor.withValues(
-      alpha: _isDarkTheme(context) ? 0.72 : 0.78,
-    );
+    final Color secondaryColor = foregroundColor.withValues(alpha: 0.72);
 
     return SizedBox.expand(
       child: ElevatedButton(
@@ -1227,7 +1216,7 @@ class _AdminPageState extends State<AdminPage> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: <Widget>[
-              Icon(section.icon, size: 34),
+              Icon(section.icon, size: 34, color: const Color(0xFFD4B2FF)),
               const SizedBox(height: 12),
               Text(
                 'Edit ${section.label}',
