@@ -305,6 +305,7 @@ class _FestivalHubState extends State<_FestivalHub> {
     _clock?.cancel();
     _connectivity?.cancel();
     _prefetch?.cancel();
+    _scroll.dispose();
     for (final ReplayStream<Object?> stream in _replays) {
       stream.close();
     }
@@ -424,7 +425,23 @@ class _FestivalHubState extends State<_FestivalHub> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
-  void _select(_HubSection section) => setState(() => _section = section);
+  final ScrollController _scroll = ScrollController();
+
+  /// Opens a section from the top of the page (the overview's buttons sit
+  /// at the bottom, so staying scrolled down would hide the new section).
+  void _select(_HubSection section) {
+    setState(() => _section = section);
+    if (!_scroll.hasClients || _scroll.offset == 0) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _scroll.jumpTo(0);
+    } else {
+      _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -432,7 +449,13 @@ class _FestivalHubState extends State<_FestivalHub> {
     final _HubSection section = sections.contains(_section)
         ? _section
         : _HubSection.overview;
-    return Theme(
+    return PopScope(
+      // Back from a section returns to the overview first.
+      canPop: section == _HubSection.overview,
+      onPopInvokedWithResult: (bool didPop, Object? _) {
+        if (!didPop) _select(_HubSection.overview);
+      },
+      child: Theme(
       data: Theme.of(context).copyWith(
         colorScheme: Theme.of(context).colorScheme.copyWith(secondary: _accent),
       ),
@@ -440,6 +463,7 @@ class _FestivalHubState extends State<_FestivalHub> {
         builder: (BuildContext context, BoxConstraints constraints) {
           final double edge = constraints.maxWidth < 600 ? 16 : 24;
           return ListView(
+            controller: _scroll,
             padding: EdgeInsets.fromLTRB(
               edge,
               edge,
@@ -449,17 +473,38 @@ class _FestivalHubState extends State<_FestivalHub> {
             children: <Widget>[
               PlutoEntrance(child: _buildHeader(context)),
               const SizedBox(height: 16),
-              _SectionBar(
-                sections: sections,
-                selected: section,
-                accent: _accent,
-                lockedFor: (_HubSection s) =>
-                    s.feature != null &&
-                    _isListed(s.feature!) &&
-                    !_canRead(s.feature!),
-                onSelected: _select,
+              // Sections open from the overview's buttons; inside one, a
+              // single way back keeps the page uncluttered.
+              AnimatedSwitcher(
+                duration: _motion(context, 220),
+                child: section == _HubSection.overview
+                    ? const SizedBox(width: double.infinity, height: 4)
+                    : Padding(
+                        key: ValueKey<_HubSection>(section),
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Row(
+                          children: <Widget>[
+                            TextButton.icon(
+                              onPressed: () => _select(_HubSection.overview),
+                              icon: const Icon(Icons.arrow_back, size: 18),
+                              label: const Text('Overview'),
+                            ),
+                            const Spacer(),
+                            Icon(section.icon, size: 18, color: _accent),
+                            const SizedBox(width: 8),
+                            Text(
+                              section.label,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 16,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                        ),
+                      ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               AnimatedSwitcher(
                 duration: _motion(context, 260),
                 child: _offline
@@ -499,6 +544,7 @@ class _FestivalHubState extends State<_FestivalHub> {
             ],
           );
         },
+      ),
       ),
     );
   }
@@ -1955,48 +2001,6 @@ class _StreamSection<T> extends StatelessWidget {
         }
         return builder(snapshot.data as T);
       },
-    );
-  }
-}
-
-class _SectionBar extends StatelessWidget {
-  const _SectionBar({
-    required this.sections,
-    required this.selected,
-    required this.accent,
-    required this.lockedFor,
-    required this.onSelected,
-  });
-
-  final List<_HubSection> sections;
-  final _HubSection selected;
-  final Color accent;
-  final bool Function(_HubSection) lockedFor;
-  final void Function(_HubSection) onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: <Widget>[
-          for (final _HubSection section in sections)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ChoiceChip(
-                avatar: Icon(
-                  lockedFor(section) ? Icons.lock_outline : section.icon,
-                  size: 18,
-                ),
-                label: Text(section.label),
-                selected: section == selected,
-                selectedColor: accent.withValues(alpha: 0.28),
-                showCheckmark: false,
-                onSelected: (_) => onSelected(section),
-              ),
-            ),
-        ],
-      ),
     );
   }
 }

@@ -1141,6 +1141,15 @@ class _SetDialogState extends State<_SetDialog> {
     text: widget.set?.notes,
   );
   late Set<String> _artistIds = (widget.set?.artistIds ?? <String>[]).toSet();
+  final TextEditingController _artistSearch = TextEditingController();
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _notes.dispose();
+    _artistSearch.dispose();
+    super.dispose();
+  }
   late String _stageId =
       widget.stages.any((FestivalStage s) => s.id == widget.set?.stageId)
       ? widget.set!.stageId
@@ -1175,24 +1184,50 @@ class _SetDialogState extends State<_SetDialog> {
         };
       },
       children: <Widget>[
-        const Text('Artists'),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: <Widget>[
-            for (final FestivalArtist a in widget.artists)
-              FilterChip(
-                label: Text(a.name),
-                selected: _artistIds.contains(a.id),
-                onSelected: (bool on) => setState(
-                  () => _artistIds = on
-                      ? (<String>{..._artistIds, a.id})
-                      : (_artistIds.toSet()..remove(a.id)),
+        // Pick from a searchable menu; picked artists show as chips (more
+        // than one makes a b2b set).
+        LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) =>
+              DropdownMenu<String>(
+                key: ValueKey<int>(_artistIds.length),
+                width: constraints.maxWidth,
+                controller: _artistSearch,
+                enableFilter: true,
+                requestFocusOnTap: true,
+                menuHeight: 320,
+                label: Text(
+                  _artistIds.isEmpty ? 'Artist' : 'Add another artist (b2b)',
                 ),
+                leadingIcon: const Icon(Icons.person_search_outlined),
+                dropdownMenuEntries: <DropdownMenuEntry<String>>[
+                  for (final FestivalArtist a in widget.artists)
+                    if (!_artistIds.contains(a.id))
+                      DropdownMenuEntry<String>(value: a.id, label: a.name),
+                ],
+                onSelected: (String? id) {
+                  if (id == null) return;
+                  setState(() => _artistIds = <String>{..._artistIds, id});
+                  _artistSearch.clear();
+                },
               ),
-          ],
         ),
+        if (_artistIds.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: <Widget>[
+              for (final FestivalArtist a in widget.artists)
+                if (_artistIds.contains(a.id))
+                  InputChip(
+                    label: Text(a.name),
+                    onDeleted: () => setState(
+                      () => _artistIds = _artistIds.toSet()..remove(a.id),
+                    ),
+                  ),
+            ],
+          ),
+        ],
         _field(_title, 'Title (optional)', hint: 'Sunrise sound bath'),
         DropdownButtonFormField<String>(
           initialValue: _stageId,
