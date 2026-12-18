@@ -36,7 +36,9 @@ test('HTML escapes organizer-controlled text and never exposes exact venue data 
       order: { ...input().order, eventTitle: '<script>bad()</script> & Friends', units: [{ offerId: 'ga', name: '<b>VIP</b>', amount: 8500 }], qr: 'PLUTO1.private-credential' } });
     const mail = renderTicketingEmail(i);
     assert.ok(mail.html.includes('&lt;script&gt;bad()&lt;/script&gt; &amp; Friends'));
-    assert.ok(!mail.html.includes('<script>') && !mail.html.includes('<img'));
+    // The only image is the Pluto logo; organizer text never becomes markup.
+    assert.ok(!mail.html.includes('<script>') && (mail.html.match(/<img/g) || []).length === 1 && mail.html.includes('/assets/images/pluto-logo-email.png" width="72"'));
+    assert.ok(!mail.html.includes('<img src=x'));
     if (kind === 'rsvp-declined') assert.ok(mail.html.includes('&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; stay safe'));
     for (const forbidden of ['Hidden venue', '123 Secret Way', 'hidden trail', 'PLUTO1.']) assert.ok(!JSON.stringify(mail).includes(forbidden), `${kind}: ${forbidden}`);
     assert.match(mail.text, /Exact location is shared with ticket holders in the app from .*4:00 PM EDT/);
@@ -102,4 +104,13 @@ test('missing published event data still renders, and production templates have 
 test('already attempted legacy receipt keeps the byte-compatible plain-text provider fields', () => {
   const i = input(), mail = legacyTicketingEmail(i);
   assert.deepEqual(mail, { subject: 'Your A Night in Orbit tickets', text: `Thanks for joining us. Your order total is $85.00.\nOpen the Pluto app to view your receipt, tickets and venue details: ${i.actionUrl}\nThis link can be opened once within 30 days. You can request another link from My tickets. Admission tickets are kept in the app; no ticket PDF is attached.` });
+});
+
+test('payment plan details render one row per line, escaped', () => {
+  const mail = renderTicketingEmail(input('plan-reminder', { note: ['Next charge: $31.43 on Jan 18, 2027', 'Card: <b>Visa</b> ending 4242', 'Upcoming payments', 'Jan 18, 2027: $31.43', 'Paid off early? No charge is made.'].join('\n') }));
+  assert.ok(mail.html.includes('>Next charge</td>') && mail.html.includes('>$31.43 on Jan 18, 2027</td>'));
+  assert.ok(mail.html.includes('&lt;b&gt;Visa&lt;/b&gt; ending 4242') && !mail.html.includes('<b>Visa'));
+  assert.ok(mail.html.includes('>UPCOMING PAYMENTS</td>'));
+  assert.ok(mail.html.includes('>Paid off early? No charge is made.</td>'));
+  assert.match(mail.text, /Payment details\nNext charge: \$31\.43/);
 });

@@ -164,6 +164,10 @@ class PaymentPlanCard extends StatelessWidget {
                 data: Theme.of(context)
                     .copyWith(dividerColor: Colors.transparent),
                 child: ExpansionTile(
+                  // Its own storage key: without one it shares the wallet
+                  // scroll view's PageStorage slot and reads back a scroll
+                  // offset (double) as its expanded flag, which throws.
+                  key: PageStorageKey<String>('plan-schedule-${plan['planId']}'),
                   tilePadding: EdgeInsets.zero,
                   childrenPadding: const EdgeInsets.only(bottom: 4),
                   iconColor: _accent,

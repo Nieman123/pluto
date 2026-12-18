@@ -1526,6 +1526,10 @@ class _ScheduleViewState extends State<_ScheduleView> {
     final DateTime today = festivalDayOf(widget.now);
     final DateTime day =
         _day ??
+        festivalScheduleDayPreferred(
+          allDays.map((FestivalScheduleDay d) => d.day).toList(),
+          today,
+        ) ??
         allDays
             .map((FestivalScheduleDay d) => d.day)
             .firstWhere(
@@ -1567,7 +1571,10 @@ class _ScheduleViewState extends State<_ScheduleView> {
                     ),
                     selected: d.day == selected.day,
                     selectedColor: widget.accent.withValues(alpha: 0.28),
-                    onSelected: (_) => setState(() => _day = d.day),
+                    onSelected: (_) {
+                      rememberFestivalScheduleDay(d.day, today);
+                      setState(() => _day = d.day);
+                    },
                   ),
                 ),
             ],

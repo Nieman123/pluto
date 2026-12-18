@@ -168,6 +168,23 @@ class CurrentEventsRepository {
   final DateTime Function() _now;
   final Duration refreshInterval;
 
+  /// The raw event list from the last successful feed load, so the home
+  /// screen can save it and show it instantly next launch.
+  List<Map<String, dynamic>>? lastFeed;
+
+  /// Rebuilds events from a saved feed, dropping any that have ended.
+  List<CurrentEvent> eventsFromFeed(List<dynamic> feed) {
+    final events = feed
+        .map((raw) {
+          final value = Map<String, dynamic>.from(raw as Map);
+          return CurrentEvent.fromData(value['id'] as String, value);
+        })
+        .where((event) => event.isCurrentAt(_now()))
+        .toList();
+    events.sort(_sortEvents);
+    return events;
+  }
+
   Future<List<CurrentEvent>> loadActiveEvents() async {
     final tokenProvider = _tokenProvider;
     final privateFeed = tokenProvider != null &&
@@ -191,6 +208,9 @@ class CurrentEventsRepository {
     if (response.statusCode != 200)
       throw StateError('Upcoming events could not be loaded.');
     final data = jsonDecode(response.body) as Map<String, dynamic>;
+    lastFeed = (data['events'] as List)
+        .map((raw) => Map<String, dynamic>.from(raw as Map))
+        .toList();
     final events = (data['events'] as List)
         .map((raw) {
           final value = Map<String, dynamic>.from(raw as Map);
