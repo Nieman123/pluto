@@ -1,9 +1,12 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'src/profile_photo_cropper.dart';
 import 'src/theme/pluto_ui.dart';
+import 'ticketing_repository.dart';
 import 'user_profile_repository.dart';
 
 class EditProfilePage extends StatefulWidget {
@@ -81,8 +84,13 @@ class ProfileEditForm extends StatefulWidget {
       {super.key,
       required this.profile,
       required this.onSave,
-      required this.onBack});
+      required this.onBack,
+      this.processPhoto});
   final UserProfile profile;
+
+  /// Crops and compresses a photo on the server; returns a data URL.
+  /// Defaults to the Pluto API. Tests pass a fake.
+  final Future<String> Function(Uint8List bytes, PhotoCrop crop)? processPhoto;
   final Future<void> Function(Map<String, String>) onSave;
   final VoidCallback onBack;
   @override
@@ -94,6 +102,7 @@ class _ProfileEditFormState extends State<ProfileEditForm> {
   late final Map<String, TextEditingController> _fields;
   late String _image;
   bool _saving = false;
+  bool _processing = false;
   String _error = '';
   @override
   void initState() {
@@ -119,35 +128,62 @@ class _ProfileEditFormState extends State<ProfileEditForm> {
     super.dispose();
   }
 
+  static const int _maxPhotoBytes = 15 * 1024 * 1024;
+
+  Future<String> _serverPhoto(Uint8List bytes, PhotoCrop crop) async {
+    final Map<String, dynamic> result = await TicketingRepository()
+        .request('account/photo', <String, dynamic>{
+      'image': base64Encode(bytes),
+      'crop': crop.toJson(),
+    });
+    return result['dataUrl'] as String;
+  }
+
   Future<void> _pickImage() async {
-    final result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['png', 'jpg', 'jpeg', 'webp'],
-        withData: true);
+    final result = await FilePicker.platform
+        .pickFiles(type: FileType.image, withData: true);
     if (result == null || result.files.isEmpty || !mounted) return;
-    final file = result.files.first, bytes = file.bytes;
-    if (bytes == null || bytes.length > 700000) {
-      setState(() => _error = 'Choose a picture smaller than 700 KB.');
+    final Uint8List? bytes = result.files.first.bytes;
+    if (bytes == null || bytes.isEmpty) {
+      setState(() => _error = 'That photo could not be opened.');
       return;
     }
-    final mime = {
-      'png': 'image/png',
-      'jpg': 'image/jpeg',
-      'jpeg': 'image/jpeg',
-      'webp': 'image/webp'
-    }[file.extension?.toLowerCase()];
-    if (mime == null) {
-      setState(() => _error = 'Choose a PNG, JPEG or WebP picture.');
+    if (bytes.length > _maxPhotoBytes) {
+      setState(() => _error = 'Choose a photo smaller than 15 MB.');
       return;
     }
+    PhotoCrop? crop;
+    try {
+      crop = await showProfilePhotoCropper(context, bytes);
+    } catch (_) {
+      if (mounted) {
+        setState(() =>
+            _error = 'That photo could not be opened. Try a JPEG or PNG.');
+      }
+      return;
+    }
+    if (crop == null || !mounted) return;
     setState(() {
-      _image = encodeDataUrl(bytes: bytes, mimeType: mime);
+      _processing = true;
       _error = '';
     });
+    try {
+      final String dataUrl =
+          await (widget.processPhoto ?? _serverPhoto)(bytes, crop);
+      if (mounted) setState(() => _image = dataUrl);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = error is TicketingException
+            ? error.message
+            : 'Your photo could not be uploaded. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _processing = false);
+    }
   }
 
   Future<void> _save() async {
-    if (_saving || !_form.currentState!.validate()) return;
+    if (_saving || _processing || !_form.currentState!.validate()) return;
     setState(() {
       _saving = true;
       _error = '';
@@ -198,24 +234,36 @@ class _ProfileEditFormState extends State<ProfileEditForm> {
                                       fontWeight: FontWeight.bold)),
                               const SizedBox(height: 20),
                               Center(
-                                  child: CircleAvatar(
-                                      radius: 48,
-                                      backgroundImage: bytes == null
-                                          ? null
-                                          : MemoryImage(bytes),
-                                      child: bytes == null
-                                          ? const Icon(Icons.person, size: 40)
-                                          : null)),
+                                  child: AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 250),
+                                child: CircleAvatar(
+                                    key: ValueKey<int>(
+                                        Object.hash(_image, _processing)),
+                                    radius: 48,
+                                    backgroundImage: bytes == null
+                                        ? null
+                                        : MemoryImage(bytes),
+                                    child: _processing
+                                        ? const CircularProgressIndicator()
+                                        : bytes == null
+                                            ? const Icon(Icons.person,
+                                                size: 40)
+                                            : null),
+                              )),
                               const SizedBox(height: 12),
                               Wrap(
                                   alignment: WrapAlignment.center,
                                   spacing: 12,
                                   children: [
                                     TextButton.icon(
-                                        onPressed: _saving ? null : _pickImage,
+                                        onPressed: _saving || _processing
+                                            ? null
+                                            : _pickImage,
                                         icon: const Icon(
                                             Icons.add_a_photo_outlined),
-                                        label: const Text('Change picture')),
+                                        label: Text(_processing
+                                            ? 'Preparing photo…'
+                                            : 'Change picture')),
                                     if (_image.isNotEmpty)
                                       TextButton(
                                           onPressed: _saving

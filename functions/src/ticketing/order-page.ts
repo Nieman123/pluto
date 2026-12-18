@@ -2,7 +2,7 @@ import { FieldPath, type Firestore } from 'firebase-admin/firestore';
 import { fail, hash, id, integer, text } from './domain';
 
 export function safeOrderRow(orderId: string, o: any) {
-  return { orderId, eventId: o.eventId, eventTitle: o.eventTitle || '', name: o.name, email: o.email, status: o.status, method: o.method,
+  return { orderId, eventId: o.eventId, eventTitle: o.eventTitle || '', name: o.name, email: o.email, status: o.status, method: o.method, compCategory: o.compCategory || '',
     rsvpStatus: o.rsvpStatus || '', decisionNote: o.decisionNote || '', total: o.total, discount: o.discount || 0, taxAmount: o.taxAmount || 0,
     refundedAmount: o.refundedAmount || 0, externalRefundAmount: o.externalRefundAmount || 0, stripeFee: o.stripeFee ?? null,
     createdAt: o.createdAt, promoterId: o.promoterId || '', reviewReason: o.financialReviewReason || o.reviewReason || '' };

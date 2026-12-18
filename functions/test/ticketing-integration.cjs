@@ -85,7 +85,11 @@ async function main() {
   assert.equal((await service.scan(active, ticket.qr, randomUUID(), staff)).result, 'duplicate');
   await service.refund(activeOrder.orderId, [ticket.id], newKey(), staff); assert.equal((await service.event(active).collection('pools').doc('friday').get()).data().sold, 1, 'admitted capacity is not reissued');
   const poorCash = request(active, { cashReceived: 0 }); await assert.rejects(() => service.checkout(poorCash, null, 'cash', staff), /Cash received/); assert.ok(!(await service.order(require('../lib/ticketing/domain').hash(poorCash.accessKey)).get()).exists);
-  const comp = await service.checkout(request(active, { reason: 'Artist guest list' }), null, 'comp', staff); assert.equal(comp.total, 0); assert.equal(comp.status, 'paid');
+  await assert.rejects(() => service.checkout(request(active, { reason: 'Unknown label', compCategory: 'press' }), null, 'comp', staff), /Choose who the comp is for/);
+  const comp = await service.checkout(request(active, { reason: 'Artist guest list', compCategory: 'artist' }), null, 'comp', staff); assert.equal(comp.total, 0); assert.equal(comp.status, 'paid');
+  assert.equal((await service.order(comp.orderId).get()).data().compCategory, 'artist');
+  const compDetail = await service.staffOrder(comp.orderId, staff); assert.equal(compDetail.compCategory, 'artist'); assert.equal(compDetail.compReason, 'Artist guest list');
+  assert.equal((await service.staffOrders(active, staff)).orders.find(o => o.orderId === comp.orderId).compCategory, 'artist');
   assert.equal((await service.checkoutAttempt(poorCash.accessKey)).exists, false, 'a rejected cart can be safely edited');
   assert.equal((await service.checkoutAttempt(activeRequest.accessKey)).exists, true, 'an existing reservation remains recoverable');
   const recovery = await service.recover(buyer.email); assert.match(recovery.message, /If we found/);

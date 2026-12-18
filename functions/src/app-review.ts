@@ -1,6 +1,7 @@
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { Rewards } from './rewards';
+import { processProfilePhoto } from './profile-photo';
 import { fail } from './ticketing/domain';
 import { baseUrl } from './ticketing/config';
 
@@ -45,6 +46,8 @@ export class AppReview {
           tickets: wallet.tickets.filter(t => t.orderId === order.orderId) };
       }
       case '/claim': return { claimed: 0, demo: true };
+      // Only crops and compresses a picture; nothing is stored or sent.
+      case '/account/photo': return processProfilePhoto(raw.image, raw.crop);
       case '/wallet/options': return { apple: false, google: false };
       case '/rewards/redeem': return new Rewards(this.db, Date.now, actor.uid).redeem(raw, actor);
       case '/rewards/claim': return new Rewards(this.db, Date.now, actor.uid).claim(raw, actor);

@@ -201,3 +201,15 @@ html{scroll-padding-top:100px}.native-event.checkout-active .native-hero,.native
 .plan-cancelled-notice p { margin: 0 0 12px; }
 .ticketing-console #ticket-credit-admin { margin-top: 36px; padding-top: 24px; border-top: 1px solid #ffffff20; }
 .credit-issue { margin-top: 16px; }
+.comp-fields { margin: 4px 0 8px; padding: 14px 16px; border: 1px solid #ffffff22; border-radius: 14px; background: #ffffff06; }
+.comp-fields[hidden] { display: none; }
+.comp-fields legend { padding: 0 6px; color: #d0b5e0; font-size: .8rem; }
+.comp-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.ticketing-console .comp-choice { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 7px 14px; border: 1px solid #ffffff2e; border-radius: 100px; cursor: pointer; font-size: .85rem; transition: border-color 140ms ease, background-color 140ms ease; }
+.comp-choice:has(input:checked) { border-color: var(--orange); background: #ffae4518; }
+.comp-choice input { margin: 0; accent-color: var(--orange); }
+.comp-tag { white-space: nowrap; text-transform: none; }
+.comp-tag.comp-guest { border-color: #c4a2ff66; color: #e2d0ff; background: #c4a2ff14; }
+.comp-tag.comp-artist { border-color: #ffae4570; color: #ffd198; background: #ffae4514; }
+.comp-tag.comp-vendor { border-color: #8fd9b070; color: #bdeed2; background: #8fd9b014; }
+.comp-tag.comp-crew { border-color: #8cc8ff70; color: #c6e3ff; background: #8cc8ff14; }

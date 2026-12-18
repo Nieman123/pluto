@@ -1,3 +1,4 @@
+import { processProfilePhoto } from '../profile-photo';
 import { isWalkInEvent, doorPriceLabel } from './admission';
 import { contentSecurityPolicy } from '../security-headers';
 import express, { type Request, type Response } from 'express';
@@ -179,9 +180,11 @@ export function ticketingRouter(context: (path: string) => Record<string, unknow
     // Every private operation still requires its bearer token or scoped proof.
     if ((origin && !allowed.has(origin)) || (!origin && req.get('sec-fetch-site')) || req.get('sec-fetch-site') === 'cross-site') return next(new TicketingError(403, 'Open ticketing on Pluto Events to continue.'));
     if (!req.is('application/json')) return next(new TicketingError(415, 'Send JSON.'));
-    if (((req as Request & { rawBody?: Buffer }).rawBody?.length || 0) > 7300000) return next(new TicketingError(413, 'The request is too large.'));
+    // Profile photos may be up to 15 MB (about 20 MB as base64); everything else stays small.
+    const maxBody = req.path === '/account/photo' ? 21000000 : 7300000;
+    if (((req as Request & { rawBody?: Buffer }).rawBody?.length || 0) > maxBody) return next(new TicketingError(413, 'The request is too large.'));
     next();
-  }, express.json({ limit: '7300kb' }), appCheckGuard(), async (req, res, next) => {
+  }, express.json({ limit: '21mb' }), appCheckGuard(), async (req, res, next) => {
     // A random deletion receipt permits completion checks after sign-in is disabled.
     if (req.path === '/account/deletion-status') {
       await service.rateLimit(req.ip || 'unknown', 'deletion-status', 600, 60000);
@@ -198,7 +201,7 @@ export function ticketingRouter(context: (path: string) => Record<string, unknow
     }
     const scannerRoutes = ['/staff/scan', '/staff/manifest', '/staff/scan-review', '/staff/guestlist', '/staff/guestlist/arrive', '/staff/attendance', '/staff/attendance/move', '/scanner/session'];
     if (req.get('x-pluto-scanner') && scannerRoutes.includes(req.path)) res.locals.scanner = await service.scannerSession(req.get('x-pluto-scanner')!);
-    const upload = req.path === '/staff/media', identity = clientIdentity(req, res.locals.actor?.uid, res.locals.scanner ? req.get('x-pluto-scanner') : undefined);
+    const upload = req.path === '/staff/media' || req.path === '/account/photo', identity = clientIdentity(req, res.locals.actor?.uid, res.locals.scanner ? req.get('x-pluto-scanner') : undefined);
     res.locals.rateIdentity = identity;
     await service.rateLimit(req.ip || 'unknown', 'network-burst', 6000, 60000, 16);
     await service.rateLimit(identity, upload ? 'upload' : 'api', upload ? 200 : res.locals.actor || res.locals.scanner ? 6000 : 1200);
@@ -257,6 +260,11 @@ export function ticketingRouter(context: (path: string) => Record<string, unknow
   };
   router.post('/tickets/api/checkout', async (req, res) => { await purchaseLimit(req, res, 'checkout'); res.json(await service.checkout(req.body, res.locals.actor)); });
   // Payment plans and Pluto ticket credit require a signed-in, verified account.
+  // Crops and compresses a profile photo; the app saves the result with the profile.
+  router.post('/tickets/api/account/photo', async (req, res) => {
+    await service.rateLimit(actor(res).uid, 'profile-photo', 30);
+    res.json(await processProfilePhoto(req.body.image, req.body.crop));
+  });
   router.post('/tickets/api/plan/quote', async (req, res) => { await service.rateLimit(res.locals.rateIdentity, 'plan-quote', 600); res.json(await service.quote(req.body, res.locals.actor)); });
   router.post('/tickets/api/plan/checkout', async (req, res) => {
     const user = actor(res), eventId = bodyId(req);
@@ -350,12 +358,12 @@ export function ticketingRouter(context: (path: string) => Record<string, unknow
       });
     };
     try {
-      await write(csv([['Order', 'Buyer', 'Email', 'Status', 'Method', 'Gross cents', 'Discount cents', 'Tax cents', 'Refund cents', 'Stripe fee cents', 'Promoter']]) + '\r\n');
+      await write(csv([['Order', 'Buyer', 'Email', 'Status', 'Method', 'Comp type', 'Gross cents', 'Discount cents', 'Tax cents', 'Refund cents', 'Stripe fee cents', 'Promoter']]) + '\r\n');
       let cursor: any = null;
       do {
         const page = await service.staffOrders(eventId, uid, { cursor, limit: 100 });
         if (res.destroyed) return;
-        await write(csv(page.orders.map((o: any) => [o.orderId, o.name, o.email, o.status, o.method, o.total, o.discount, o.taxAmount, o.refundedAmount, o.stripeFee, o.promoterId])) + '\r\n');
+        await write(csv(page.orders.map((o: any) => [o.orderId, o.name, o.email, o.status, o.method, o.compCategory || '', o.total, o.discount, o.taxAmount, o.refundedAmount, o.stripeFee, o.promoterId])) + '\r\n');
         cursor = page.cursor;
       } while (cursor);
       res.end();
