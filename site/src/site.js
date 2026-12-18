@@ -114,6 +114,39 @@ function showAdminState(isAdmin) {
   });
 }
 
+// The site shares its sign-in with the web app at /app, but not with the
+// installed Android/iOS app, so the site needs its own way out.
+function showAccountIdentity(user) {
+  const label = user ? user.email || user.displayName || "" : "";
+  document.querySelectorAll("[data-auth-identity]").forEach((element) => {
+    element.textContent = label ? `Signed in as ${label}` : "";
+  });
+}
+
+function initSignOut(auth, { signOut }) {
+  const buttons = [...document.querySelectorAll("[data-auth-sign-out]")];
+  let busy = false;
+  const setLabel = (text, disabled = false) => buttons.forEach((button) => {
+    button.disabled = disabled;
+    button.textContent = text;
+  });
+  buttons.forEach((button) => button.addEventListener("click", async () => {
+    if (busy) return;
+    busy = true;
+    setLabel("Signing out…", true);
+    try {
+      await signOut(auth);
+      closeMenu();
+      setLabel("Sign out");
+    } catch (error) {
+      console.warn("Sign out failed", error);
+      setLabel("Sign out failed, try again");
+    } finally {
+      busy = false;
+    }
+  }));
+}
+
 async function enhanceAuth() {
   const configElement = document.querySelector("#firebase-config");
   if (!configElement?.textContent) return;
@@ -132,12 +165,14 @@ async function enhanceAuth() {
   }
   let profileStore, stopAdminWatch, authRevision = 0;
   initAccountDeletion(auth, authModule);
+  initSignOut(auth, authModule);
 
   onAuthStateChanged(auth, async (user) => {
     const revision = ++authRevision;
     stopAdminWatch?.(); stopAdminWatch = undefined;
     showAdminState(false);
     showAuthState(Boolean(user));
+    showAccountIdentity(user);
     window.dispatchEvent(new CustomEvent("pluto-auth", { detail: user }));
     if (!user) return;
 

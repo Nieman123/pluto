@@ -244,6 +244,40 @@ async function submit(page, expected, status = 'paid', native = false) {
     await page.waitForFunction(() => [...document.querySelectorAll('[data-auth-admin]')].every(link => link.hidden));
     await signIn(page, users[0]);
     await page.waitForFunction(() => [...document.querySelectorAll('[data-auth-admin]')].every(link => link.hidden));
+    stage = 'website sign-out and account switch';
+    const signedOut = () => page.waitForFunction(async () => {
+      const { getAuth } = await import('https://www.gstatic.com/firebasejs/12.1.0/firebase-auth.js');
+      return !getAuth().currentUser && document.querySelector('.signed-in-actions').hidden && !document.querySelector('.signed-out-actions').hidden;
+    });
+    const header = page.locator('.auth-actions');
+    await header.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await signedOut();
+    await header.getByRole('link', { name: 'Sign in', exact: true }).waitFor();
+    await signIn(page, users[1]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await header.getByRole('button', { name: 'Sign out', exact: true }).isVisible(), false);
+    await page.getByRole('button', { name: 'Open menu', exact: true }).click();
+    const mobileNav = page.getByRole('navigation', { name: 'Mobile navigation' });
+    await mobileNav.getByText(`Signed in as ${users[1].email}`, { exact: true }).waitFor();
+    assert.equal((await new AxeBuilder({ page }).include('.site-header').analyze()).violations.length, 0);
+    await page.screenshot({ path: 'tmp/website-sign-out-mobile.png' });
+    await mobileNav.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await signedOut();
+    await mobileNav.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Open menu', exact: true }).click();
+    await mobileNav.getByRole('link', { name: 'Sign in', exact: true }).waitFor();
+    assert.equal(await mobileNav.getByRole('button', { name: 'Sign out', exact: true }).isVisible(), false);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Signed-out mobile header fits');
+    await page.getByRole('button', { name: 'Close menu', exact: true }).click();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await signIn(page, users[0]);
+    await header.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
+    for (const width of [1280, 1024]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Signed-in header fits ${width}px`);
+    }
+    await page.screenshot({ path: 'tmp/website-sign-out-desktop.png' });
+    console.log('Website sign-out checks passed: desktop header and mobile menu sign out, signed-in identity, account switching and header fit.');
     console.log('Account checkout checks passed: saved profile/email hidden, missing fields editable, guest/free ticket/open and approval RSVP orders retain correct identity, sign-out/stale-profile isolation, immutable resumed contact and mobile accessibility.');
     console.log('Website navigation checks passed: admin-only desktop/mobile link, dashboard destination/current-page state, narrow desktop layout, blocked-Firestore recovery, own-account role lookup, backend authentication denial, live role grant/revocation, sign-out and account switching.');
   } catch (error) {
