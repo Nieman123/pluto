@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { campaignNeedsWork } from './campaign-policy';
 import { WorkBudget, processBatch } from './worker-batch';
 
-export const financialSchema = 1;
+// Schema 2 keeps every sales day (not just the last 90) for the all-time chart.
+export const financialSchema = 2;
 export const financialKeys = ['orderCount', 'paidOrders', 'tickets', 'gross', 'discounts', 'tax', 'refunds', 'fees', 'pendingFees', 'reviews', 'cash', 'comps', 'revenueGross', 'legacyDates', 'missingDates', 'rsvpTotal', 'rsvpPending', 'rsvpApproved', 'rsvpDeclined', 'rsvpWithdrawn'] as const;
 const empty = () => Object.fromEntries(financialKeys.map(key => [key, 0])) as Record<string, number>;
 const amount = (value: any) => Number.isSafeInteger(value) ? value : 0;
@@ -70,12 +71,12 @@ export async function syncFinancialOrder(db: Firestore, orderId: string) {
     eventIds.forEach((eid, index) => {
       const state = states[index].data() || {}, zone = next?.eventId === eid ? timezone : prior!.timezone;
       const generation = generations[index], validState = state.generation === generation;
-      const totals = { ...empty(), ...(validState ? state.totals : {}) }, today = localRevenueDay(now, zone), first = shiftRevenueDay(today, -89);
-      const daily: Record<string, { gross: number; orders: number }> = Object.fromEntries(Object.entries(validState ? state.daily || {} : {}).filter(([date]) => date >= first && date <= today)) as any;
+      const totals = { ...empty(), ...(validState ? state.totals : {}) }, today = localRevenueDay(now, zone);
+      const daily: Record<string, { gross: number; orders: number }> = Object.fromEntries(Object.entries(validState ? state.daily || {} : {}).filter(([date]) => date <= today)) as any;
       for (const [value, sign] of [[prior, -1], [next, 1]] as const) if (value?.eventId === eid) {
         if ((value as any).generation !== generation) continue;
         financialKeys.forEach(key => { totals[key] += sign * (value.totals[key] || 0); });
-        if (value.day && value.day >= first && value.day <= today) {
+        if (value.day && value.day <= today) {
           const day = daily[value.day] ||= { gross: 0, orders: 0 };
           day.gross += sign * value.dayGross; day.orders += sign * value.dayOrders;
         }
@@ -101,10 +102,12 @@ export async function financialSummary(db: Firestore, eventId: string, timezone:
   const state = (await ref.get()).data() || {}, totals = { ...empty(), ...state.totals };
   const today = localRevenueDay(Date.now(), timezone), weekStart = shiftRevenueDay(today, -(new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7), previousWeekStart = shiftRevenueDay(weekStart, -7);
   const daily = Array.from({ length: days }, (_, i) => { const date = shiftRevenueDay(today, 1 - days + i); return { date, ...(state.daily?.[date] || { gross: 0, orders: 0 }) }; });
+  // Sparse, sorted list of every day with sales; the client fills gaps for the all-time view.
+  const history = Object.entries(state.daily || {}).filter(([date, value]: any) => date <= today && value?.orders > 0).map(([date, value]: any) => ({ date, gross: value.gross, orders: value.orders })).sort((a, b) => a.date.localeCompare(b.date));
   const sum = (from: string, until: string) => Object.entries(state.daily || {}).reduce((n, [date, value]: any) => n + (date >= from && date < until ? value.gross : 0), 0);
   return { ...financialTotals(totals),
     ready: !!state.ready && state.timezone === timezone, updatedAt: state.updatedAt || null,
-    revenue: { gross: totals.revenueGross, refunds: totals.refunds, salesAfterRefunds: totals.gross - totals.refunds, thisWeek: sum(weekStart, shiftRevenueDay(today, 1)), lastWeek: sum(previousWeekStart, weekStart), daily, timezone, legacyDates: totals.legacyDates, missingDates: totals.missingDates } };
+    revenue: { gross: totals.revenueGross, refunds: totals.refunds, salesAfterRefunds: totals.gross - totals.refunds, thisWeek: sum(weekStart, shiftRevenueDay(today, 1)), lastWeek: sum(previousWeekStart, weekStart), daily, history, today, timezone, legacyDates: totals.legacyDates, missingDates: totals.missingDates } };
 }
 
 export const financialBackfillNeedsWork = campaignNeedsWork;

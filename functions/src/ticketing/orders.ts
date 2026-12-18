@@ -44,6 +44,13 @@ export interface Order {
   taxTransactionId?: string; taxCustomerAddress?: { country: string; state: string; postal_code: string; line1: string; city: string } | null;
 }
 type Dependencies = { stripe?: Stripe; signingKey?: SigningMaterial; scannerPinKeys?: ScannerPinKeys };
+export const compCategories = ['guest', 'artist', 'vendor', 'crew', 'other'] as const;
+// Older saved comp attempts carry no category; they stay unlabeled rather than failing on resume.
+export function compCategoryOf(value: unknown): string {
+  if (value === undefined || value === null || value === '') return '';
+  if (typeof value !== 'string' || !(compCategories as readonly string[]).includes(value)) fail('Choose who the comp is for: guest, artist, vendor, crew or other.');
+  return value;
+}
 export class Orders extends Catalog {
   constructor(db?: Firestore, private dependencies: Dependencies = {}) { super(db); }
   stripe() { return this.dependencies.stripe || stripeClient(); }
@@ -137,7 +144,8 @@ export class Orders extends Catalog {
     if (raw.waitlistToken && method !== 'stripe') fail('Claim waitlist offers through the event page.', 409);
     const eventId = id(raw.eventId), accessKey = receipt(raw.accessKey), orderId = hash(accessKey), ref = this.order(orderId);
     const contact = { email: email(raw.email), name: text(raw.name, 'name', 150, true), ownerUid: actor?.uid || '' };
-    const requestHash = hash(JSON.stringify({ eventId, items: raw.items, promoCode: raw.promoCode || '', ...contact, method, ...(raw.waitlistToken ? { waitlist: hash(receipt(raw.waitlistToken)) } : {}), ...(raw.rsvpUpgradeToken ? { rsvpUpgrade: hash(receipt(raw.rsvpUpgradeToken)) } : {}),
+    const compCategory = method === 'comp' ? compCategoryOf(raw.compCategory) : '';
+    const requestHash = hash(JSON.stringify({ eventId, items: raw.items, promoCode: raw.promoCode || '', ...contact, method, ...(compCategory ? { compCategory } : {}), ...(raw.waitlistToken ? { waitlist: hash(receipt(raw.waitlistToken)) } : {}), ...(raw.rsvpUpgradeToken ? { rsvpUpgrade: hash(receipt(raw.rsvpUpgradeToken)) } : {}),
       ...(method !== 'stripe' ? { cashReceived: raw.cashReceived || 0, reason: raw.reason || '', taxState: raw.taxState || '', taxPostalCode: raw.taxPostalCode || '', taxCity: raw.taxCity || '', taxLine1: raw.taxLine1 || '' } : {}) }));
     // Configuration fails before inventory is reserved or payment is accepted.
     assertSigningConfigured(this.signing()); if (method === 'stripe') this.stripe();
@@ -245,7 +253,7 @@ export class Orders extends Catalog {
         ...(method === 'stripe' && priced.total > 0 ? { checkoutBranding: { ...plutoCheckoutBranding } } : {}),
         ...priced, tax: draft.tax, taxCustomerAddress, currency: 'usd', livemode: isLive(), status: 'provisioning', method, createdAt: reservedAt, expiresAt: deadline,
         saleGeneration: event.saleGeneration || 0, ...(cardCheckout ? { checkoutDeadline: deadline, nextCheckoutCloseAt: deadline } : {}),
-        promoterId, staffUid, transferCutoff: draft.admissionStartsAt, cashReceived: method === 'cash' ? raw.cashReceived : 0, compReason: method === 'comp' ? raw.reason : '', refundedAmount: 0, revision: event.publishedRevision, apiVersion, providerState: method === 'stripe' ? 'not-sent' : 'not-required' });
+        promoterId, staffUid, transferCutoff: draft.admissionStartsAt, cashReceived: method === 'cash' ? raw.cashReceived : 0, compReason: method === 'comp' ? raw.reason : '', compCategory, refundedAmount: 0, revision: event.publishedRevision, apiVersion, providerState: method === 'stripe' ? 'not-sent' : 'not-required' });
     });
     let order = (await ref.get()).data() as Order;
     if (order.status === 'provisioning') {
@@ -918,7 +926,7 @@ export class Orders extends Catalog {
       name: order.name, email: order.email, status: order.status, method: order.method, rsvpStatus: order.rsvpStatus || '', decisionNote: order.decisionNote || '',
       total: order.total, discount: order.discount || 0, taxAmount: order.taxAmount || 0, refundedAmount: order.refundedAmount || 0, externalRefundAmount: order.externalRefundAmount || 0,
       stripeFee: order.stripeFee ?? null, stripeFeeStatus: order.stripeFeeStatus || 'pending', createdAt: order.createdAt, paidAt: order.paidAt || null, expiresAt: order.expiresAt,
-      promoCode: order.promoCode || '', promoterId: order.promoterId || '', financialBlocked: !!order.financialBlocked, reviewReason: order.financialReviewReason || order.reviewReason || '',
+      promoCode: order.promoCode || '', promoterId: order.promoterId || '', compCategory: order.compCategory || '', compReason: order.compReason || '', financialBlocked: !!order.financialBlocked, reviewReason: order.financialReviewReason || order.reviewReason || '',
       providerState: order.providerState || 'unknown', sessionId: order.sessionId || '', paymentIntentId: order.paymentIntentId || '', receiptUrl: order.receiptUrl || '', livemode: order.livemode,
       supportRevision: order.supportRevision || 0, issuanceWithheld: !!order.issuanceWithheld,
       rsvpOrderId: order.rsvpOrderId || '',

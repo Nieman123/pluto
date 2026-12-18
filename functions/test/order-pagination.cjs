@@ -3,7 +3,7 @@ const { randomUUID } = require('node:crypto');
 const { initializeApp, deleteApp } = require('firebase-admin/app');
 const { getFirestore } = require('firebase-admin/firestore');
 const { harness } = require('./ticketing-harness.cjs');
-const { financialSummary, financialBackfillPage, syncFinancialOrder, financialRecovery, financialBackfillNeedsWork } = require('../lib/ticketing/financial-projection');
+const { financialSummary, financialBackfillPage, syncFinancialOrder, financialRecovery, financialBackfillNeedsWork, localRevenueDay } = require('../lib/ticketing/financial-projection');
 const { revenueSummary } = require('../lib/ticketing/revenue');
 
 async function isolated(run) {
@@ -64,6 +64,8 @@ test('batched historical backfill overlaps live updates without double counting 
   const result = await financialSummary(h.db, eid, zone), expected = revenueSummary(records, zone, Date.now(), 90);
   assert.equal(result.paidOrders, 205); assert.equal(result.gross, records.reduce((n, o) => n + o.total, 0));
   assert.deepEqual(result.revenue.daily, expected.daily); assert.equal(result.revenue.thisWeek, expected.thisWeek); assert.equal(result.revenue.lastWeek, expected.lastWeek);
+  assert.equal(result.revenue.history.reduce((n, d) => n + d.gross, 0), result.gross, 'all-time history keeps every dated sale');
+  assert.deepEqual(result.revenue.history.map(d => d.date), [...result.revenue.history.map(d => d.date)].sort(), 'history is sorted by day');
   await h.db.collection('ticketingFinancialSummaries').doc(eid).delete(); await prepare(h, eid);
   assert.equal((await financialSummary(h.db, eid, zone)).gross, result.gross, 'a removed cache rebuilds from the ledger without losing or doubling existing contributions');
   // A timezone edit invalidates the view, then rebuckets existing contributions.
@@ -71,6 +73,20 @@ test('batched historical backfill overlaps live updates without double counting 
   assert.equal((await financialSummary(h.db, eid, 'America/Los_Angeles')).ready, false); await prepare(h, eid);
   const shifted = await financialSummary(h.db, eid, 'America/Los_Angeles');
   assert.equal(shifted.gross, result.gross); assert.deepEqual(shifted.revenue.daily, revenueSummary(records, 'America/Los_Angeles', Date.now(), 90).daily);
+}));
+
+test('all-time revenue history keeps sales older than the 90-day chart window', () => isolated(async h => {
+  const eid = await h.event(), old = Date.now() - 200 * 86400000;
+  await h.db.collection('ticketingOrders').doc('ancient_sale').set(order({ eventId: eid, total: 4200, paidAt: old, createdAt: old }));
+  await h.db.collection('ticketingOrders').doc('recent_sale').set(order({ eventId: eid, total: 1300, paidAt: Date.now(), createdAt: Date.now() }));
+  const zone = (await h.service.event(eid).get()).data().draft.timezone;
+  await financialSummary(h.db, eid, zone); await prepare(h, eid);
+  const result = await financialSummary(h.db, eid, zone);
+  assert.equal(result.revenue.daily.reduce((n, d) => n + d.gross, 0), 1300, 'the 90-day series is unchanged');
+  assert.deepEqual(result.revenue.history.map(d => d.gross), [4200, 1300]);
+  assert.equal(result.revenue.history[0].date, localRevenueDay(old, zone)); assert.equal(result.revenue.today, localRevenueDay(Date.now(), zone));
+  await h.db.collection('ticketingOrders').doc('recent_sale').update({ total: 1500 }); await syncFinancialOrder(h.db, 'recent_sale');
+  assert.equal((await financialSummary(h.db, eid, zone)).revenue.history.length, 2, 'a live update does not prune older days');
 }));
 
 test('event order pagination preserves timestamp ties, ignores other events and binds cursors to filters', () => isolated(async h => {

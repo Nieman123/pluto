@@ -70,6 +70,9 @@ async function api(page, path, data) {
     assert.equal(await page.locator('#event-public-page').getAttribute('href'), `/events/${draft.slug}`);
     await page.locator('#revenue-period').selectOption('7');
     assert.equal(await page.locator('.revenue-values tbody tr').count(), 7);
+    await page.locator('#revenue-period').selectOption('all');
+    assert.match(await page.locator('.revenue-heading').innerText(), /\$4,700[\s\S]*all time/);
+    await page.locator('#revenue-period').selectOption('7');
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `dashboard fits ${width}`);
