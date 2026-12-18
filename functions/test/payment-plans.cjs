@@ -180,6 +180,10 @@ test('credit that covers the whole order issues tickets with no card payment; bu
     const started = await h.service.planCheckout({ eventId: eid, accessKey: h.newKey(), name: 'Plan Buyer', cadence: 'monthly', agreed: true, items: [{ offerId: 'weekend', quantity: 2 }] }, actor);
     assert.equal(started.creditApplied, 14000);
     await payDeposit(h, started.planId);
+    // The event page closing its reservation after the deposit went through must not cancel the plan.
+    const closedPage = await h.service.cancelByBuyer(started.planId, actor, true);
+    assert.equal(closedPage.status, 'active');
+    assert.equal((await h.db.collection('ticketingPlans').doc(started.planId).get()).data().status, 'active');
     const cancelled = await h.service.cancelByBuyer(started.planId, actor);
     assert.equal(cancelled.status, 'cancelled'); assert.equal(cancelled.credit, 19000);
     assert.equal((await h.service.credits(actor)).available, 19000);

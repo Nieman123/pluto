@@ -518,9 +518,14 @@ export class Plans extends Communications {
     await this.plan(planId).update({ manualSessions: FieldValue.arrayUnion({ id: session.id, kind: action, until }) });
     return { url: session.url };
   }
-  async cancelByBuyer(planId: string, actor: DecodedIdToken | null) {
+  /**
+   * checkoutOnly is what the event page sends when its reservation closes (timer or Close button).
+   * It only ever closes an unpaid checkout: a plan whose deposit went through is never cancelled by it.
+   */
+  async cancelByBuyer(planId: string, actor: DecodedIdToken | null, checkoutOnly = false) {
     const plan = await this.ownedPlan(planId, actor);
     if (planOpenStatuses.includes(plan.status)) { await this.closePlanCheckout(planId); return { status: (await this.plan(planId).get()).data()!.status }; }
+    if (checkoutOnly) return { status: plan.status };
     return this.cancelToCredit(planId, 'Cancelled by the buyer.');
   }
   async closePlanCheckout(planId: string) {
@@ -818,7 +823,7 @@ export class Plans extends Communications {
     const docs = (await this.db.collection('ticketingPlans').where('eventId', '==', eventId).get()).docs
       .filter(doc => doc.data().kind === 'installments' && !['provisioning', 'open', 'expired'].includes(doc.data().status));
     const plans = docs.map(doc => { const plan = doc.data() as Plan; return { ...this.publicPlan(doc.id, plan), name: plan.name, email: plan.email, failures: plan.failures || 0, reviewReason: plan.reviewReason || '',
-      pausedAt: plan.pausedAt || null, pauseNote: plan.pauseNote || '', agreedAt: plan.consent?.agreedAt || null, termsVersion: plan.consent?.termsVersion || '' }; })
+      pausedAt: plan.pausedAt || null, pauseNote: plan.pauseNote || '', agreedAt: plan.consent?.agreedAt || null, termsVersion: plan.consent?.termsVersion || '', cancelReason: plan.cancelReason || '' }; })
       .sort((a, b) => b.createdAt - a.createdAt);
     const live = plans.filter(p => planLiveStatuses.includes(p.status));
     const event = (await this.event(eventId).get()).data();

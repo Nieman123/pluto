@@ -266,7 +266,7 @@ export function ticketingRouter(context: (path: string) => Record<string, unknow
   });
   router.post('/tickets/api/plan/view', async (req, res) => res.json(await service.planView(bodyId(req, 'planId'), actor(res), req.body.refresh === true)));
   router.post('/tickets/api/plan/action', async (req, res) => { await service.rateLimit(actor(res).uid, 'plan-action', 60); res.json(await service.planAction(bodyId(req, 'planId'), req.body.action, actor(res), req.body.nativeApp === true)); });
-  router.post('/tickets/api/plan/cancel', async (req, res) => res.json(await service.cancelByBuyer(bodyId(req, 'planId'), actor(res))));
+  router.post('/tickets/api/plan/cancel', async (req, res) => res.json(await service.cancelByBuyer(bodyId(req, 'planId'), actor(res), req.body?.checkoutOnly === true)));
   router.post('/tickets/api/credits', async (_req, res) => res.json(await service.credits(actor(res))));
   router.post('/tickets/api/rsvp', async (req, res) => { await purchaseLimit(req, res, 'rsvp'); res.json(await service.rsvp(req.body, res.locals.actor)); });
   router.post('/tickets/api/rsvp/verification', async (req, res) => { await service.rateLimit(req.ip || 'unknown', 'rsvp-verification-network-burst', 512, 60000, 8); await service.rateLimit(email(req.body.email), 'rsvp-verification-contact', 5); await service.rateLimit(res.locals.rateIdentity, 'rsvp-verification-client', 20); res.json(await service.requestRsvpVerification(req.body, res.locals.actor)); });
