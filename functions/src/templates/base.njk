@@ -57,6 +57,7 @@
             <img data-auth-avatar src="/assets/images/pluto-logo.webp" width="40" height="40" alt="Profile">
           </a>
           <a class="button button-primary" href="/app/" data-open-app>Open app</a>
+          <button class="button button-quiet sign-out-button" type="button" data-auth-sign-out>Sign out</button>
         </div>
         <button class="menu-button" type="button" data-menu-button aria-expanded="false" aria-controls="mobile-menu" aria-label="Open menu">
           <span></span><span></span><span></span>
@@ -74,6 +75,10 @@
         <a href="/app/sign-on" data-auth-signed-out>Sign in</a>
         <a href="/app/" data-open-app data-auth-signed-in hidden>Open app</a>
         <a href="/app/profile" data-auth-signed-in hidden>Profile</a>
+        <div class="mobile-account" data-auth-signed-in hidden>
+          <p class="mobile-account-identity" data-auth-identity></p>
+          <button class="mobile-menu-action" type="button" data-auth-sign-out>Sign out</button>
+        </div>
       </nav>
     </header>
 
