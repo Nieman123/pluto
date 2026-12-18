@@ -28,11 +28,11 @@ export async function adminPlans(root, eventId) {
     root.querySelectorAll('[data-plan]').forEach(button => button.onclick = () => openAction(plans.find(p => p.planId === button.dataset.id), button.dataset.plan));
   };
   const openAction = (plan, kind) => {
-    const credit = plan.paid - plan.feeAmount + plan.creditApplied;
+    const credit = plan.paid + plan.creditApplied; // paid already excludes the plan fee
     const copy = {
       pause: ['Pause plan', `Stops automatic charges, reminders and the cancellation countdown for ${plan.name}. Their spot stays held and they keep festival access. When you resume, unpaid dates move later by however long the plan was paused (never past the final due date).`, '<label>Reason (kept in the audit log)<textarea name="note" maxlength="500" required></textarea></label>', 'Pause plan'],
       resume: ['Resume plan', `Restarts automatic charges for ${plan.name}. Unpaid dates move later by the length of the pause.`, '', 'Resume plan'],
-      extend: ['Give more time', `Push back the automatic cancellation for ${plan.name}. Retries continue in the meantime.`, '<label>Extra days (1–30)<input name="days" type="number" min="1" max="30" value="7" required></label>', 'Extend grace period'],
+      extend: ['Give more time', `Push back the automatic cancellation for ${plan.name}. The card is tried again one day before the new deadline, and they can pay or change their card in the app any time before then.`, '<label>Extra days (1–30)<input name="days" type="number" min="1" max="30" value="7" required></label>', 'Extend grace period'],
       cancel: ['Cancel plan to credit', `Releases ${plan.tickets.length} ticket${plan.tickets.length === 1 ? '' : 's'} back on sale and gives ${plan.name} ${money(Math.max(credit, 0))} in ticket credit (12 months). The plan fee is kept. They get an email.`, '<label>Reason (kept in the audit log)<textarea name="note" maxlength="500" required></textarea></label>', 'Cancel to credit'],
       refund: ['Cancel and refund', `Releases the tickets and refunds every card payment on this plan, including the plan fee, to the original card. Any ticket credit they applied is restored. They get an email.`, '<label>Reason (kept in the audit log)<textarea name="note" maxlength="500" required></textarea></label>', 'Cancel and refund'],
     }[kind];

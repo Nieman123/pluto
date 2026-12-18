@@ -459,8 +459,11 @@ export class Plans extends Communications {
     await this.db.runTransaction(async tx => {
       const ref = this.plan(planId), plan = (await tx.get(ref)).data() as Plan, now = Date.now();
       if (!plan || !planLiveStatuses.includes(plan.status) || ((plan as any).chargeLeaseId && (plan as any).chargeLeaseId !== leaseId)) return;
-      const failedAt = plan.failedAt || now, failures = (plan.failures || 0) + 1, graceEndsAt = failedAt + planGraceDays * day;
-      const retry = nextRetryAt(failedAt, failures - 1);
+      const failedAt = plan.failedAt || now, failures = (plan.failures || 0) + 1;
+      // Never pull the deadline earlier than staff set it (Give more time, or resuming a paused late plan).
+      const graceEndsAt = Math.max(plan.graceEndsAt || 0, failedAt + planGraceDays * day);
+      // A retry date that already passed (after a resume or extension) waits a day instead of charging again right away.
+      const planned = nextRetryAt(failedAt, failures - 1), retry = planned !== null && planned <= now ? now + day : planned;
       // A charge already in flight when staff paused the plan: record it, but keep the clock stopped.
       const paused = !!plan.pausedAt;
       tx.update(ref, { status: 'past-due', failedAt, graceEndsAt: paused ? null : graceEndsAt, failures, lastFailure: text(reason.slice(0, 300), 'reason', 300), lastFailedIntentId: intentId || '',
@@ -620,9 +623,14 @@ export class Plans extends Communications {
       if (Array.isArray(current.planAllocations)) return current.planAllocations;
       const plan = (await tx.get(this.plan(planId))).data() as Plan;
       let left = refund.amount;
+      // Only the ticket part of each payment is refundable here: the plan fee is kept, and any
+      // overpayment (newest payments first) was already returned as credit at payoff.
+      let overpaid = plan.overpaid || 0;
       const rows: { paymentIntentId: string; amount: number; credit?: boolean }[] = [];
       for (const payment of [...plan.payments].reverse()) {
-        const take = Math.min(payment.amount - (payment.refunded || 0), left);
+        let refundable = Math.max(0, payment.toward - (payment.refunded || 0));
+        const skip = Math.min(overpaid, refundable); refundable -= skip; overpaid -= skip;
+        const take = Math.min(refundable, left);
         if (take > 0) { rows.push({ paymentIntentId: payment.id, amount: take }); left -= take; }
         if (left <= 0) break;
       }

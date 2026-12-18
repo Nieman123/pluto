@@ -165,6 +165,31 @@ test('a failed installment retries, then cancels into 12-month ticket credit tha
   } finally { await cleanupPlans(h, actor.uid); await h.cleanup(); }
 });
 
+test('extra time from staff, or a resume, is not undone by the next failed retry', async () => {
+  const h = harness(), stripe = stripeExtras(h), actor = buyer(h);
+  try {
+    const eid = await planEvent(h);
+    const started = await h.service.planCheckout({ eventId: eid, accessKey: h.newKey(), name: 'Plan Buyer', cadence: 'biweekly', agreed: true, items: [{ offerId: 'weekend', quantity: 1 }] }, actor);
+    await payDeposit(h, started.planId);
+    stripe.decline('Your card was declined.');
+    await makeDue(h, started.planId);
+    assert.equal(await h.service.chargeDue(started.planId), 'failed');
+    // Grace started 12 days ago and staff gave 7 more days.
+    await h.service.plan(started.planId).update({ failedAt: Date.now() - 12 * day, graceEndsAt: Date.now() - 2 * day + 60000 });
+    await h.service.staffExtendPlan(started.planId, 7, h.staff);
+    let plan = (await h.service.plan(started.planId).get()).data();
+    const extended = plan.graceEndsAt;
+    assert.ok(extended > Date.now() + 4 * day);
+    await h.service.plan(started.planId).update({ nextChargeAt: Date.now() - 1000 });
+    assert.equal(await h.service.chargeDue(started.planId), 'failed');
+    plan = (await h.service.plan(started.planId).get()).data();
+    assert.equal(plan.graceEndsAt, extended, 'the extended deadline stands');
+    assert.ok(plan.nextChargeAt === null || plan.nextChargeAt > Date.now(), 'no immediate re-charge from a retry date in the past');
+    await h.service.planMaintenance();
+    assert.equal((await h.service.plan(started.planId).get()).data().status, 'past-due', 'not cancelled before the new deadline');
+  } finally { await cleanupPlans(h, actor.uid); await h.cleanup(); }
+});
+
 test('credit that covers the whole order issues tickets with no card payment; buyers can cancel to credit', async () => {
   const h = harness(); stripeExtras(h); const actor = buyer(h);
   try {
