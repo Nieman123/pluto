@@ -95,6 +95,11 @@ For staging, repeat with `events.pluto.app.staging`, a separate profile name and
 Apple sign-in and Associated Domains. Development/ad hoc profiles cannot be
 uploaded to TestFlight. Device registration is not needed for App Store profiles.
 
+After any capability change on an App ID (for example turning on Push
+Notifications), existing profiles become invalid. See
+`docs/ios-push-and-profiles.md` for regenerating them and updating the
+`IOS_PROVISIONING_PROFILE_BASE64` secret in each GitHub environment.
+
 ```powershell
 python scripts/ios/create-signing-files.py encode --file=ios-credentials/production.mobileprovision
 ```
