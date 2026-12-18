@@ -213,3 +213,51 @@ test('plan capacity share and sign-up deadline are enforced', async () => {
     assert.ok(quote.plans.every(p => !p.available && /closed/.test(p.reason)));
   } finally { await cleanupPlans(h, actor.uid); await h.cleanup(); }
 });
+
+test('plans store proof of agreement, pause and resume, and stop charging when the event is cancelled', async () => {
+  const h = harness(), stripe = stripeExtras(h), actor = buyer(h);
+  try {
+    const eid = await planEvent(h);
+    const started = await h.service.planCheckout({ eventId: eid, accessKey: h.newKey(), name: 'Plan Buyer', cadence: 'monthly', agreed: true, items: [{ offerId: 'weekend', quantity: 1 }] },
+      actor, { ip: '203.0.113.9', forwardedFor: '198.51.100.7, 203.0.113.9', userAgent: 'TestBrowser/1.0' });
+    let plan = (await h.service.plan(started.planId).get()).data();
+    assert.equal(plan.consent.ip, '203.0.113.9'); assert.equal(plan.consent.forwardedFor, '198.51.100.7, 203.0.113.9'); assert.equal(plan.consent.userAgent, 'TestBrowser/1.0');
+    assert.equal(plan.consent.termsVersion, '2026-12-18'); assert.equal(plan.consent.platform, 'web');
+    assert.deepEqual(plan.consent.scheduleShown, plan.schedule.map(e => ({ dueAt: e.dueAt, amount: e.amount })), 'the exact schedule shown is kept');
+    assert.ok(Math.abs(plan.consent.agreedAt - Date.now()) < 60000);
+    await payDeposit(h, started.planId);
+
+    // Pause: nothing is charged and dates move later on resume.
+    await makeDue(h, started.planId);
+    const paused = await h.service.staffPausePlan(started.planId, 'Buyer asked for a hardship pause', h.staff);
+    assert.equal(paused.paused, true);
+    plan = (await h.service.plan(started.planId).get()).data();
+    assert.equal(plan.nextChargeAt, null); assert.equal(plan.remindAt, null);
+    assert.equal(await h.service.chargeDue(started.planId), 'skipped');
+    await assert.rejects(h.service.staffPausePlan(started.planId, 'again', h.staff), /already paused/);
+    const before = plan.schedule.find(e => e.paid < e.amount).dueAt;
+    await h.service.plan(started.planId).update({ pausedAt: Date.now() - 5 * day });
+    const resumed = await h.service.staffResumePlan(started.planId, h.staff);
+    assert.equal(resumed.paused, false); assert.equal(resumed.status, 'active');
+    plan = (await h.service.plan(started.planId).get()).data();
+    const after = plan.schedule.find(e => e.paid < e.amount).dueAt;
+    assert.ok(after - before >= 5 * day - 60000, 'unpaid dates shift by the length of the pause');
+    assert.equal(plan.nextChargeAt, after);
+    const audit = (await h.service.event(eid).collection('audit').get()).docs.map(d => d.data().action);
+    assert.ok(audit.includes('plan-paused') && audit.includes('plan-resumed'));
+
+    // A cancelled event never charges again; staff can then refund every plan in full.
+    await assert.rejects(h.service.refundPlansForCancelledEvent(eid, h.staff), /Mark the event cancelled/);
+    await h.service.event(eid).update({ status: 'cancelled' });
+    await makeDue(h, started.planId);
+    const charges = stripe.created.length;
+    await h.service.planMaintenance();
+    assert.equal(stripe.created.length, charges, 'no charge after the event is cancelled');
+    plan = (await h.service.plan(started.planId).get()).data();
+    assert.ok(plan.pausedAt); assert.equal(plan.pausedBy, 'system');
+    const result = await h.service.refundPlansForCancelledEvent(eid, h.staff);
+    assert.equal(result.refunded, 1);
+    plan = (await h.service.plan(started.planId).get()).data();
+    assert.equal(plan.status, 'refunded');
+  } finally { await cleanupPlans(h, actor.uid); await h.cleanup(); }
+});

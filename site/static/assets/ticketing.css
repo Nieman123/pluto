@@ -197,3 +197,5 @@ html{scroll-padding-top:100px}.native-event.checkout-active .native-hero,.native
 .ticketing-console #event-plans { margin-top: 36px; padding-top: 24px; border-top: 1px solid #ffffff20; scroll-margin-top: 100px; }
 .plan-row[data-status="past-due"] { border-left: 4px solid #ffb4ab; }
 .plan-row-alert { color: #ffb4ab; }
+.plan-cancelled-notice { padding: 16px 20px; margin: 16px 0; border: 1px solid #ffb4ab66; border-radius: 14px; background: #ffb4ab14; }
+.plan-cancelled-notice p { margin: 0 0 12px; }

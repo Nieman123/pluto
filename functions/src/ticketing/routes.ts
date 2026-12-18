@@ -262,7 +262,7 @@ export function ticketingRouter(context: (path: string) => Record<string, unknow
     const user = actor(res), eventId = bodyId(req);
     await service.rateLimit(req.ip || 'unknown', 'plan-network-burst', 512, 60000, 8);
     await service.rateLimit(user.uid, `plan-checkout:${eventId}`, 20);
-    res.json(await service.planCheckout(req.body, user));
+    res.json(await service.planCheckout(req.body, user, { ip: req.ip || '', forwardedFor: String(req.get('x-forwarded-for') || ''), userAgent: String(req.get('user-agent') || '') }));
   });
   router.post('/tickets/api/plan/view', async (req, res) => res.json(await service.planView(bodyId(req, 'planId'), actor(res), req.body.refresh === true)));
   router.post('/tickets/api/plan/action', async (req, res) => { await service.rateLimit(actor(res).uid, 'plan-action', 60); res.json(await service.planAction(bodyId(req, 'planId'), req.body.action, actor(res), req.body.nativeApp === true)); });
@@ -367,6 +367,9 @@ export function ticketingRouter(context: (path: string) => Record<string, unknow
   router.post('/tickets/api/staff/plans', async (req, res) => res.json(await service.staffPlans(bodyId(req), actor(res).uid)));
   router.post('/tickets/api/staff/plan/cancel', async (req, res) => res.json(await service.staffCancelPlan(bodyId(req, 'planId'), req.body.note, actor(res).uid)));
   router.post('/tickets/api/staff/plan/refund', async (req, res) => res.json(await service.refundPlan(bodyId(req, 'planId'), req.body.note, actor(res).uid)));
+  router.post('/tickets/api/staff/plan/pause', async (req, res) => res.json(await service.staffPausePlan(bodyId(req, 'planId'), req.body.note, actor(res).uid)));
+  router.post('/tickets/api/staff/plan/resume', async (req, res) => res.json(await service.staffResumePlan(bodyId(req, 'planId'), actor(res).uid)));
+  router.post('/tickets/api/staff/plans/refund-cancelled', async (req, res) => res.json(await service.refundPlansForCancelledEvent(bodyId(req), actor(res).uid)));
   router.post('/tickets/api/staff/plan/extend', async (req, res) => res.json(await service.staffExtendPlan(bodyId(req, 'planId'), req.body.days, actor(res).uid)));
   router.post('/tickets/api/staff/refund', async (req, res) => res.json(await service.refund(bodyId(req, 'orderId'), req.body.ticketIds, req.body.attempt, actor(res).uid)));
   router.post('/tickets/api/staff/refund-external', async (req, res) => res.json(await service.mapExternalRefund(bodyId(req, 'orderId'), req.body.ticketIds, actor(res).uid)));
