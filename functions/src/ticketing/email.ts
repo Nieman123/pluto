@@ -1,7 +1,7 @@
 import type { EventDraft } from './domain';
 import type { Order } from './orders';
 
-export type EmailKind = 'receipt' | 'recovery' | 'transfer' | 'refund' | 'checkout-expired' | 'rsvp-pending' | 'rsvp-declined' | 'rsvp-confirmed' | 'rsvp-verification' | 'waitlist-verification' | 'waitlist-offer' | 'announcement' | 'event-reminder' | 'event-location' | 'event-rescheduled' | 'event-cancelled';
+export type EmailKind = 'receipt' | 'recovery' | 'transfer' | 'refund' | 'checkout-expired' | 'rsvp-pending' | 'rsvp-declined' | 'rsvp-confirmed' | 'rsvp-verification' | 'waitlist-verification' | 'waitlist-offer' | 'announcement' | 'event-reminder' | 'event-location' | 'event-rescheduled' | 'event-cancelled' | 'plan-started' | 'plan-payment' | 'plan-reminder' | 'plan-failed' | 'plan-final-notice' | 'plan-cancelled' | 'refund-plan';
 export interface TicketingEmailInput {
   kind: EmailKind;
   order: Pick<Order, 'eventTitle' | 'total' | 'currency' | 'units' | 'taxAmount'>;
@@ -56,6 +56,55 @@ function content(input: TicketingEmailInput) {
       preview: 'Confirm your email address to submit your RSVP.',
       paragraphs: [`Your verification code is ${note}. Enter it on the event page within 15 minutes.`, 'This code verifies your email only. Organizer approval is still required when applicable.'],
       button: 'Open event page', help: 'If you did not request this code, ignore this email.', notice: 'This email does not grant admission or reserve capacity.',
+    };
+    case 'plan-started': return {
+      subject: `Your ${title} payment plan is set`, label: 'PAYMENT PLAN STARTED', heading: 'Your tickets are on hold.',
+      preview: `Your deposit for ${title} is in. We'll charge the rest on schedule.`,
+      paragraphs: ['Thanks! Your deposit is in and your tickets are held for you. We will charge your saved card on each date below and email you three days before every payment.', 'Your tickets and QR codes appear in the Pluto app as soon as the last payment clears.'],
+      button: 'View my payment plan', help: 'You can pay early, pay off the balance or change your card at any time from My tickets.', note, noteLabel: true,
+      notice: 'Payment plans are layaway, not a loan: no interest and no credit check. The plan fee is non-refundable. If a payment is not made within 10 days of a failed charge, the order is cancelled and what you paid toward tickets becomes Pluto ticket credit for 12 months.',
+    };
+    case 'plan-payment': return {
+      subject: `${title} payment received`, label: 'PAYMENT RECEIVED', heading: 'Payment received.',
+      preview: `We received ${money(amount || 0, order.currency)} toward your ${title} tickets.`,
+      paragraphs: [`We received ${money(amount || 0, order.currency)} toward your ${title} tickets. Thank you!`],
+      button: 'View my payment plan', help: '', note, noteLabel: true,
+      notice: 'Your tickets and QR codes appear in the Pluto app as soon as the last payment clears.',
+    };
+    case 'plan-reminder': return {
+      subject: `Upcoming ${title} payment`, label: 'PAYMENT REMINDER', heading: 'Your next payment is coming up.',
+      preview: `Your next ${title} payment plan charge is in a few days.`,
+      paragraphs: ['Just a heads-up that your next payment plan charge is coming up. Nothing to do if your card is up to date.'],
+      button: 'Review my payment plan', help: 'Need to change your card? Update it from My tickets before the charge date.', note, noteLabel: true,
+      notice: 'You can pay early or pay off your balance at any time.',
+    };
+    case 'plan-failed': return {
+      subject: `Action needed: ${title} payment didn't go through`, label: 'PAYMENT FAILED', heading: "Your payment didn't go through.",
+      preview: `We couldn't charge your card for ${title}. Update it to keep your tickets.`,
+      paragraphs: ["We couldn't charge your saved card for your payment plan. We'll try again automatically, but the quickest fix is to update your card or pay now."],
+      button: 'Fix my payment', help: 'Your tickets stay on hold during the grace period.', note, noteLabel: true,
+      notice: 'If you no longer want the tickets, you can cancel the plan from My tickets and what you paid toward tickets becomes Pluto ticket credit.',
+    };
+    case 'plan-final-notice': return {
+      subject: `Final notice: your ${title} tickets`, label: 'FINAL NOTICE', heading: 'Last chance to keep your tickets.',
+      preview: `Your ${title} payment plan is past due. Pay now to keep your tickets.`,
+      paragraphs: ['Your payment plan is still past due after our automatic retries. Please update your card or pay now to keep your tickets.'],
+      button: 'Pay now', help: '', note, noteLabel: true,
+      notice: 'After the grace period your order is cancelled and the tickets go back on sale. What you paid toward tickets becomes Pluto ticket credit for 12 months.',
+    };
+    case 'plan-cancelled': return {
+      subject: `Your ${title} payment plan was cancelled`, label: 'PLAN CANCELLED', heading: 'Your payment plan was cancelled.',
+      preview: amount ? `${money(amount, order.currency)} is now Pluto ticket credit on your account.` : `Your ${title} payment plan was cancelled.`,
+      paragraphs: ['Your payment plan has been cancelled and the held tickets were released.', ...(amount ? ['The good news: the money you paid toward tickets is not lost. It is now Pluto ticket credit, and it is applied automatically at checkout when you are signed in.'] : [])],
+      button: 'View my credit', help: 'Use your credit for this event while tickets remain, or for any Pluto event in the next 12 months.', note, noteLabel: true,
+      notice: 'Ticket credit is separate from Pluto Points and cannot be exchanged for cash. The payment plan fee is non-refundable.',
+    };
+    case 'refund-plan': return {
+      subject: `${title} payment plan refund`, label: 'REFUND PROCESSED', heading: 'Your refund is on its way.',
+      preview: `Your ${money(amount || 0, order.currency)} payment plan refund for ${title} was processed.`,
+      paragraphs: [`We refunded ${money(amount || 0, order.currency)} to the card${amount ? 's' : ''} used for your payment plan. Refunds usually appear within 5 to 10 business days.`],
+      button: 'View my tickets', help: '',
+      notice: 'Your payment plan has ended and its held tickets were released.',
     };
     case 'receipt': return {
       subject: `Your ${title} tickets`, label: 'ORDER CONFIRMED', heading: 'See you on the dance floor.',
@@ -137,7 +186,7 @@ export function renderTicketingEmail(input: TicketingEmailInput) {
     [...[...lines.values()].map(line => `${line.name} × ${line.quantity}: ${money(line.amount, order.currency)}`),
       showTotal ? `${totalLabel}: ${money(total, order.currency)}` : '',
       kind === 'receipt' && order.taxAmount ? `Includes tax: ${money(order.taxAmount, order.currency)}` : ''].filter(Boolean).join('\n'),
-    c.note ? `Organizer note: ${c.note}` : '', `${c.button}: ${input.actionUrl}`, calendarUrl ? `Add to Calendar: ${calendarUrl}` : '', c.help, c.notice,
+    c.note ? `${(c as any).noteLabel ? 'Payment details' : 'Organizer note'}: ${c.note}` : '', `${c.button}: ${input.actionUrl}`, calendarUrl ? `Add to Calendar: ${calendarUrl}` : '', c.help, c.notice,
     `My tickets: ${input.baseUrl}/app/tickets\nPluto · Events for dance music enthusiasts`,
   ].filter(Boolean).join('\n\n');
   const html = `<!doctype html>
@@ -164,7 +213,7 @@ ${showReference ? `<p style="margin:0;color:#b7a5c5;font-size:11px;letter-spacin
 ${summary || showTotal ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;border-top:1px solid #493855">${summary}${showTotal ? `<tr><td style="padding-top:18px;color:#f7f3fc;font-size:15px;font-weight:700">${totalLabel}</td><td align="right" style="padding-top:18px;color:#f7f3fc;font-size:23px;font-weight:700;white-space:nowrap">${escape(money(total, order.currency))}</td></tr>` : ''}</table>` : ''}
 ${kind === 'receipt' && order.taxAmount ? `<p style="margin:8px 0 0;color:#b7a5c5;font-size:12px;text-align:right">Includes tax ${escape(money(order.taxAmount, order.currency))}</p>` : ''}
 </td></tr></table>
-${c.note ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 24px;border-left:3px solid #ffae45"><tr><td style="padding:4px 0 4px 16px"><p style="margin:0 0 8px;color:#ffcc8b;font-size:11px;font-weight:700;letter-spacing:1px">ORGANIZER NOTE</p><p style="margin:0;color:#ddd5e6;font-size:15px;line-height:1.6;white-space:pre-line;overflow-wrap:anywhere">${escape(c.note)}</p></td></tr></table>` : ''}
+${c.note ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 24px;border-left:3px solid #ffae45"><tr><td style="padding:4px 0 4px 16px"><p style="margin:0 0 8px;color:#ffcc8b;font-size:11px;font-weight:700;letter-spacing:1px">${(c as any).noteLabel ? 'PAYMENT DETAILS' : 'ORGANIZER NOTE'}</p><p style="margin:0;color:#ddd5e6;font-size:15px;line-height:1.6;white-space:pre-line;overflow-wrap:anywhere">${escape(c.note)}</p></td></tr></table>` : ''}
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td align="center" bgcolor="#c4a2ff" style="border-radius:10px;mso-padding-alt:17px 24px"><a href="${escape(input.actionUrl)}" style="display:block;padding:17px 24px;border:1px solid #c4a2ff;border-radius:10px;color:#20122c;font-size:16px;line-height:1.3;font-weight:700;text-align:center;text-decoration:none">${escape(c.button)} &rarr;</a></td></tr></table>
 ${c.help ? `<p style="margin:14px 0 0;color:#b7a5c5;font-size:12px;line-height:1.6;text-align:center">${escape(c.help)}</p>` : ''}
 <p style="margin:28px 0 0;padding-top:24px;border-top:1px solid #3e304c;color:#b7a5c5;font-size:13px;line-height:1.7">${escape(c.notice)}</p>

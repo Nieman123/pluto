@@ -4,7 +4,7 @@ import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { error as logError, warn as logWarning } from 'firebase-functions/logger';
 import type Stripe from 'stripe';
 import { type Order } from './orders';
-import { Communications } from './communications';
+import { Plans } from './plans';
 import { emailJobId, fail, hash, id, integer, receipt, secret, text, ticketId, TicketingError } from './domain';
 import { isLive, signingMaterial, resendKey } from './config';
 import { pinLookupHashes } from './pin-keys';
@@ -20,7 +20,7 @@ import { financialRecovery } from './financial-projection';
 
 export type MaintenanceLane = 'payments' | 'communications' | 'emails';
 
-export class Operations extends Communications {
+export class Operations extends Plans {
   async submitOfflineReview(eventId: string, raw: any, uid: string) {
     await this.role(uid, eventId, ['manager']);
     return raw.kind === 'guest' ? this.arriveGuest(eventId, id(raw.guestId), raw.scanId, uid, true, raw, true) : this.scan(eventId, raw.qr, raw.scanId, uid, true, raw, true);
@@ -149,7 +149,7 @@ export class Operations extends Communications {
     if (!refund || ['succeeded', 'failed'].includes(refund.status)) return;
     const order = (await this.order(refund.orderId).get()).data() as Order;
     if (order.method !== 'stripe' || refund.amount === 0) {
-      if (order.method === 'cash' && order.taxTransactionId && refund.amount > 0 && !refund.stripeTaxReversalId) {
+      if (['cash', 'plan'].includes(order.method) && order.taxTransactionId && refund.amount > 0 && !refund.stripeTaxReversalId) {
         if (Date.now() - refund.createdAt > 23 * 3600000) fail('Cash tax reversal needs staff review after the safe retry window.', 409);
         const tickets = await Promise.all(refund.ticketIds.map((key: string) => this.tickets().doc(key).get()));
         if (tickets.some(t => !t.data()?.stripeTaxLineItemId)) fail('The original cash tax allocations are missing.', 409);
@@ -158,6 +158,7 @@ export class Operations extends Communications {
         if (reversal.livemode !== order.livemode || reversal.currency !== 'usd') fail('Tax reversal environment mismatch.', 409);
         await ref.update({ stripeTaxReversalId: reversal.id });
       }
+      if (order.method === 'plan' && refund.amount > 0) await this.refundPlanOrder(refundId, refund, order);
       await this.finishRefund(refundId, 'succeeded'); return;
     }
     if (!order.paymentIntentId) fail('Payment reference is missing; staff review is required.', 409);
@@ -335,7 +336,8 @@ export class Operations extends Communications {
           if (orderId && !await this.verifySession(orderId)) fail('Payment checkout linkage is not available yet.', 409);
         }
       }
-      await ref.update({ status: orderId ? 'done' : 'ignored', ...(orderId ? {} : { ignoredReason: 'No authoritative Pluto payment ownership.' }), completedAt: Date.now(), orderId, deleteAfter: Timestamp.fromMillis(Date.now() + 90 * 86400000) });
+      const planId = orderId ? '' : await this.planWebhook(entry.type, entry.objectId);
+      await ref.update({ status: orderId || planId ? 'done' : 'ignored', ...(orderId || planId ? {} : { ignoredReason: 'No authoritative Pluto payment ownership.' }), completedAt: Date.now(), orderId, planId, deleteAfter: Timestamp.fromMillis(Date.now() + 90 * 86400000) });
     } catch (error: any) {
       await this.db.runTransaction(async tx => {
         const current = (await tx.get(ref)).data();
@@ -568,6 +570,7 @@ export class Operations extends Communications {
         summary.orders += result.processed; summary.errors += result.errors;
         if (result.deferred) summary.deferred++;
       },
+      async () => { const result = await this.planMaintenance(this.workBudget()); summary.plans = result.plans; summary.errors += result.planErrors; },
       () => batch('ticketingRefunds', ['pending', 'processing'], 100, 'refund', 'refunds', async doc => { if (doc.data().external) await this.finishRefund(doc.id, 'succeeded'); else await this.processRefund(doc.id); }),
       () => batch('ticketingWebhookInbox', ['pending'], 100, 'webhook', 'webhooks', async doc => { if ((doc.data().retryAt || 0) <= Date.now()) await this.processWebhook(doc.id); }),
     ] : lane === 'emails' ? [

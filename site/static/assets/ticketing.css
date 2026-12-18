@@ -166,3 +166,34 @@ html{scroll-padding-top:100px}.native-event.checkout-active .native-hero,.native
   -webkit-mask: radial-gradient(circle 10px at 0 100%, transparent 97%, #000) left / 51% 100% no-repeat, radial-gradient(circle 10px at 100% 100%, transparent 97%, #000) right / 51% 100% no-repeat;
           mask: radial-gradient(circle 10px at 0 100%, transparent 97%, #000) left / 51% 100% no-repeat, radial-gradient(circle 10px at 100% 100%, transparent 97%, #000) right / 51% 100% no-repeat; }
 
+
+/* Pay over time & Pluto ticket credit */
+.pay-options { margin: 20px 0 4px; padding: 0; border: 0; min-width: 0; }
+.pay-options legend { padding: 0; margin: 0 0 12px; font: 600 .72rem "Source Code Pro", monospace; letter-spacing: .14em; text-transform: uppercase; color: var(--muted, #bdb2c1); }
+.ticket-panel .pay-options label { margin: 0; }
+.credit-callout { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--event-accent) 45%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--event-accent) 10%, transparent); }
+.credit-callout strong { display: block; font-size: .95rem; }
+.credit-callout span { display: block; margin-top: 3px; font-size: .8rem; opacity: .8; }
+.credit-toggle, .plan-agree { display: flex !important; align-items: flex-start; gap: 10px; cursor: pointer; font-size: .85rem; }
+.credit-toggle { flex-shrink: 0; align-items: center; }
+.ticket-panel .credit-toggle input, .ticket-panel .plan-agree input, .ticket-panel .pay-choice input { width: 18px; height: 18px; margin: 2px 0 0; padding: 0; flex-shrink: 0; accent-color: var(--event-accent); }
+.pay-choices { display: grid; gap: 8px; }
+.pay-choice { display: flex !important; gap: 12px; align-items: flex-start; padding: 14px; border: 1px solid rgba(246, 241, 247, .12); border-radius: 10px; cursor: pointer; transition: border-color var(--fast, 140ms) ease, background var(--fast, 140ms) ease; }
+.pay-choice:hover { border-color: rgba(246, 241, 247, .28); }
+.pay-choice:has(input:checked) { border-color: var(--event-accent); background: color-mix(in srgb, var(--event-accent) 8%, transparent); }
+.pay-choice:has(input:focus-visible) { outline: 2px solid var(--event-accent); outline-offset: 2px; }
+.pay-choice strong { display: block; font-size: .95rem; }
+.pay-choice > span > span { display: block; margin-top: 4px; font-size: .82rem; opacity: .8; font-variant-numeric: tabular-nums; }
+.pay-choice.is-unavailable { opacity: .55; cursor: not-allowed; }
+.pay-note { margin: 12px 0 0; font-size: .82rem; line-height: 1.55; opacity: .85; }
+.pay-note a, .plan-agree a { color: var(--event-accent); }
+.plan-schedule { margin-top: 14px; padding: 14px; border: 1px dashed rgba(246, 241, 247, .18); border-radius: 10px; }
+.plan-schedule ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-variant-numeric: tabular-nums; }
+.plan-schedule li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; font-size: .88rem; }
+.plan-schedule li:first-child { padding-bottom: 8px; border-bottom: 1px solid rgba(246, 241, 247, .08); font-weight: 600; }
+.plan-schedule li small { grid-column: 1 / -1; font-size: .76rem; font-weight: 400; opacity: .7; }
+.plan-agree { margin-top: 14px !important; line-height: 1.5; opacity: .92; }
+.theme-light .pay-choice, .theme-light .plan-schedule { border-color: rgba(33, 24, 44, .18); }
+.ticketing-console #event-plans { margin-top: 36px; padding-top: 24px; border-top: 1px solid #ffffff20; scroll-margin-top: 100px; }
+.plan-row[data-status="past-due"] { border-left: 4px solid #ffb4ab; }
+.plan-row-alert { color: #ffb4ab; }

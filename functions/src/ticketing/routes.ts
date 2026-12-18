@@ -55,7 +55,7 @@ export function ticketingRouter(context: (path: string) => Record<string, unknow
     const supported = new Set(['checkout.session.completed', 'checkout.session.expired', 'checkout.session.async_payment_succeeded', 'checkout.session.async_payment_failed', 'payment_intent.succeeded', 'payment_intent.payment_failed', 'payment_intent.canceled', 'refund.created', 'refund.updated', 'refund.failed', 'charge.refunded', 'charge.dispute.created', 'charge.dispute.closed']);
     if (!supported.has(event.type)) return res.json({ received: true, ignored: true });
     const data = event.data.object as any, ref = service.db.collection('ticketingWebhookInbox').doc(`${event.livemode ? 'live' : 'test'}_${event.id}`);
-    await service.db.runTransaction(async tx => { if (!(await tx.get(ref)).exists) tx.create(ref, { type: event.type, objectId: data.id, orderId: data.metadata?.pluto_order_id || '',
+    await service.db.runTransaction(async tx => { if (!(await tx.get(ref)).exists) tx.create(ref, { type: event.type, objectId: data.id, orderId: data.metadata?.pluto_order_id || '', planId: data.metadata?.pluto_plan_id || '',
       chargeId: data.charge || (event.type === 'charge.refunded' ? data.id : ''), paymentIntentId: typeof data.payment_intent === 'string' ? data.payment_intent : '',
       livemode: event.livemode, status: 'pending', receivedAt: Date.now(), attempts: 0 }); });
     res.json({ received: true });
@@ -77,11 +77,12 @@ export function ticketingRouter(context: (path: string) => Record<string, unknow
     mode: req.path.includes('admin') ? 'admin' : req.path.includes('staff') ? 'staff' : 'customer', sandbox: !isLive() });
   router.get(['/tickets', '/tickets/order'], (req, res) => res.redirect(302, `/app/tickets${req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''}`));
   router.get('/tickets/checkout-return', (req, res) => {
-    const order = req.query.order;
+    const plan = typeof req.query.plan === 'string' && !req.query.order ? req.query.plan : '';
+    const order = plan || req.query.order, key = plan ? 'plan' : 'order';
     if (typeof order !== 'string' || !/^[a-f0-9]{64}$/.test(order)) return res.status(400).send('Invalid checkout order.');
-    const nativeUrl = `${checkoutAppScheme(deploymentConfig().environment)}://tickets?order=${order}`;
+    const nativeUrl = `${checkoutAppScheme(deploymentConfig().environment)}://tickets?${key}=${order}`;
     res.render('checkout-return', { ...context(req.path), googleAnalyticsId: '', nativeUrl,
-      webUrl: `/app/tickets?order=${order}`,
+      webUrl: `/app/tickets?${key}=${order}`,
       meta: { title: 'Back to Pluto | Pluto Events', description: 'Return to your tickets in the Pluto app.', canonical: `${baseUrl()}${req.path}` } });
   });
   router.get(['/tickets/admin', '/tickets/staff'], page);
@@ -145,7 +146,7 @@ export function ticketingRouter(context: (path: string) => Record<string, unknow
       image: event.hero ? `${baseUrl()}/events/${event.slug}/media/${event.hero.assetId}` : undefined,
       offers: walkIn ? undefined : mapped.offers.map((o: any) => ({ '@type': 'Offer', name: o.name, price: (o.unitAmount / 100).toFixed(2), priceCurrency: 'USD', url: `${baseUrl()}/events/${event.slug}#tickets`, availability: o.available ? 'https://schema.org/InStock' : o.availability === 'Coming soon' ? 'https://schema.org/PreSale' : 'https://schema.org/SoldOut' })) });
     const view = { ...context(`/events/${event.slug}`), googleAnalyticsId: '', meta: { title: `${event.title} | Pluto Events`, description: event.subtitle, canonical: `${baseUrl()}/events/${event.slug}`, image: event.hero ? `${baseUrl()}/events/${event.slug}/media/${event.hero.assetId}` : `${baseUrl()}/assets/images/pluto-preview.jpg` },
-      event: mapped, accentText, state, preview, sandbox: !isLive(), dateLabel: `${dateLabel.format(new Date(event.startAt))} – ${dateLabel.format(new Date(event.endAt))}`, jsonLd, checkoutJson: serializeJson({ eventId: event.id, nativeAppScheme: checkoutAppScheme(deploymentConfig().environment), registrationMode: event.registrationMode || 'tickets', offers: mapped.offers, preview, status: event.status, endAt: event.endAt }) };
+      event: mapped, accentText, state, preview, sandbox: !isLive(), dateLabel: `${dateLabel.format(new Date(event.startAt))} – ${dateLabel.format(new Date(event.endAt))}`, jsonLd, checkoutJson: serializeJson({ eventId: event.id, nativeAppScheme: checkoutAppScheme(deploymentConfig().environment), registrationMode: event.registrationMode || 'tickets', paymentPlan: event.paymentPlan?.enabled ? event.paymentPlan : null, offers: mapped.offers, preview, status: event.status, endAt: event.endAt }) };
     if (preview) {
       // Authenticated previews carry sanitized embedded images, never public draft URLs.
       for (const m of [mapped.hero, mapped.flyer, ...mapped.gallery, ...mapped.lineup.map((a: any) => a.image)].filter(Boolean)) m.url = `data:image/webp;base64,${(await service.media(event.id, m.assetId, res.locals.actor.uid)).toString('base64')}`;
@@ -255,6 +256,18 @@ export function ticketingRouter(context: (path: string) => Record<string, unknow
     await service.rateLimit(contact, `${lane}-contact:${eventId}`, lane === 'rsvp' ? 6 : 20);
   };
   router.post('/tickets/api/checkout', async (req, res) => { await purchaseLimit(req, res, 'checkout'); res.json(await service.checkout(req.body, res.locals.actor)); });
+  // Payment plans and Pluto ticket credit require a signed-in, verified account.
+  router.post('/tickets/api/plan/quote', async (req, res) => { await service.rateLimit(res.locals.rateIdentity, 'plan-quote', 600); res.json(await service.quote(req.body, res.locals.actor)); });
+  router.post('/tickets/api/plan/checkout', async (req, res) => {
+    const user = actor(res), eventId = bodyId(req);
+    await service.rateLimit(req.ip || 'unknown', 'plan-network-burst', 512, 60000, 8);
+    await service.rateLimit(user.uid, `plan-checkout:${eventId}`, 20);
+    res.json(await service.planCheckout(req.body, user));
+  });
+  router.post('/tickets/api/plan/view', async (req, res) => res.json(await service.planView(bodyId(req, 'planId'), actor(res), req.body.refresh === true)));
+  router.post('/tickets/api/plan/action', async (req, res) => { await service.rateLimit(actor(res).uid, 'plan-action', 60); res.json(await service.planAction(bodyId(req, 'planId'), req.body.action, actor(res), req.body.nativeApp === true)); });
+  router.post('/tickets/api/plan/cancel', async (req, res) => res.json(await service.cancelByBuyer(bodyId(req, 'planId'), actor(res))));
+  router.post('/tickets/api/credits', async (_req, res) => res.json(await service.credits(actor(res))));
   router.post('/tickets/api/rsvp', async (req, res) => { await purchaseLimit(req, res, 'rsvp'); res.json(await service.rsvp(req.body, res.locals.actor)); });
   router.post('/tickets/api/rsvp/verification', async (req, res) => { await service.rateLimit(req.ip || 'unknown', 'rsvp-verification-network-burst', 512, 60000, 8); await service.rateLimit(email(req.body.email), 'rsvp-verification-contact', 5); await service.rateLimit(res.locals.rateIdentity, 'rsvp-verification-client', 20); res.json(await service.requestRsvpVerification(req.body, res.locals.actor)); });
   router.post('/tickets/api/rsvp/upgrade/verification', async (req, res) => { await service.rateLimit(req.ip || 'unknown', 'rsvp-upgrade-network-burst', 512, 60000, 8); await service.rateLimit(email(req.body.email), 'rsvp-upgrade-verification-contact', 5); await service.rateLimit(res.locals.rateIdentity, 'rsvp-upgrade-verification-client', 20); res.json(await service.requestRsvpVerification(req.body, res.locals.actor, 'upgrade')); });
@@ -268,7 +281,10 @@ export function ticketingRouter(context: (path: string) => Record<string, unknow
     res.json(await service.view(bodyId(req, 'orderId'), req.body.accessKey, res.locals.actor, true));
   });
   router.post('/tickets/api/download', async (req, res) => res.type('pdf').set('Content-Disposition', 'attachment; filename="Pluto-payment-receipt.pdf"').send(await orderPdf(await service.view(bodyId(req, 'orderId'), req.body.accessKey, res.locals.actor))));
-  router.post('/tickets/api/mine', async (req, res) => res.json(await service.mine(actor(res), req.body.claimPurchases === true)));
+  router.post('/tickets/api/mine', async (req, res) => {
+    const user = actor(res), [mine, plans, credit] = await Promise.all([service.mine(user, req.body.claimPurchases === true), service.myPlans(user), service.credits(user)]);
+    res.json({ ...mine, plans, credit });
+  });
   router.post('/tickets/api/claim', async (_req, res) => res.json(await service.claim(actor(res))));
   router.post('/tickets/api/recover', async (req, res) => { await service.rateLimit(res.locals.rateIdentity, 'recovery-client', 10); await service.rateLimit(email(req.body.email), 'recovery-contact', 3); res.json(await service.recover(req.body.email)); });
   router.post('/tickets/api/recover/accept', async (req, res) => res.json(await service.acceptRecovery(req.body.token)));
@@ -348,6 +364,10 @@ export function ticketingRouter(context: (path: string) => Record<string, unknow
   router.post('/tickets/api/staff/cash', async (req, res) => res.json(await service.checkout(req.body, null, req.body.comp === true ? 'comp' : 'cash', actor(res).uid)));
   router.post('/tickets/api/staff/cash-options', async (req, res) => { const eventId = bodyId(req); await service.role(actor(res).uid, eventId, ['cash']); const event = (await service.event(eventId).get()).data(); if (!event) fail('Event not found.', 404); res.json({ offers: (event.liveDraft || event.draft).offers.filter((o: any) => o.active), taxMode: (event.liveDraft || event.draft).tax.mode }); });
   router.post('/tickets/api/staff/retry', async (req, res) => { await service.admin(actor(res).uid); res.json(await service.requestMaintenance()); });
+  router.post('/tickets/api/staff/plans', async (req, res) => res.json(await service.staffPlans(bodyId(req), actor(res).uid)));
+  router.post('/tickets/api/staff/plan/cancel', async (req, res) => res.json(await service.staffCancelPlan(bodyId(req, 'planId'), req.body.note, actor(res).uid)));
+  router.post('/tickets/api/staff/plan/refund', async (req, res) => res.json(await service.refundPlan(bodyId(req, 'planId'), req.body.note, actor(res).uid)));
+  router.post('/tickets/api/staff/plan/extend', async (req, res) => res.json(await service.staffExtendPlan(bodyId(req, 'planId'), req.body.days, actor(res).uid)));
   router.post('/tickets/api/staff/refund', async (req, res) => res.json(await service.refund(bodyId(req, 'orderId'), req.body.ticketIds, req.body.attempt, actor(res).uid)));
   router.post('/tickets/api/staff/refund-external', async (req, res) => res.json(await service.mapExternalRefund(bodyId(req, 'orderId'), req.body.ticketIds, actor(res).uid)));
   router.post('/tickets/api/staff/checkout-resolve', async (req, res) => res.json(await service.resolveCheckout(bodyId(req, 'orderId'), req.body.sessionId, req.body.note, actor(res).uid)));

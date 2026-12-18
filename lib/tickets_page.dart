@@ -4,10 +4,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher_string.dart';
 import 'src/calendar_picker.dart';
 import 'src/email_verification.dart';
 import 'src/html_open_link.dart';
 import 'src/offline_ticket_cache.dart';
+import 'src/payment_plan_card.dart';
 import 'src/theme/custom_theme.dart';
 import 'src/theme/pluto_ui.dart';
 import 'src/ticket_access_store.dart';
@@ -36,6 +38,7 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
   StreamSubscription<User?>? _authSubscription;
   Map<String, dynamic>? _data;
   String? _orderId;
+  String? _planId;
   String? _holderToken;
   String? _transferToken;
   String? _error;
@@ -66,6 +69,7 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _orderId = widget.uri.queryParameters['order'];
+    _planId = widget.uri.queryParameters['plan'];
     _lastAccount = FirebaseAuth.instance.currentUser?.uid;
     _authSubscription = FirebaseAuth.instance.authStateChanges().listen((_) {
       final uid = FirebaseAuth.instance.currentUser?.uid;
@@ -89,11 +93,14 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
     if (oldWidget.uri != widget.uri) {
       if (oldWidget.uri.queryParameters['order'] ==
               widget.uri.queryParameters['order'] &&
+          oldWidget.uri.queryParameters['plan'] ==
+              widget.uri.queryParameters['plan'] &&
           oldWidget.uri.fragment == widget.uri.fragment) {
         setState(() {});
         return;
       }
       _orderId = widget.uri.queryParameters['order'];
+      _planId = widget.uri.queryParameters['plan'];
       _holderToken = null;
       _transferToken = null;
       _data = null;
@@ -148,8 +155,89 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
             if (!error.toString().contains('not found')) rethrow;
           }
         }
+        if (_planId != null) await _returnFromPlanCheckout(_planId!);
         await _load();
       });
+
+  /// Stripe sends buyers back here after a deposit, payment or card change.
+  /// Refreshing verifies the session now instead of waiting for the webhook.
+  Future<void> _returnFromPlanCheckout(String planId) async {
+    _planId = null;
+    if (FirebaseAuth.instance.currentUser == null) {
+      _notice = 'Sign in to see your payment plan.';
+      return;
+    }
+    try {
+      final Map<String, dynamic> plan = await _repository.request('plan/view',
+          <String, dynamic>{'planId': planId, 'refresh': true});
+      _notice = switch (plan['status']) {
+        'active' =>
+          'You’re on the plan for ${plan['eventTitle']}. We’ll email a reminder before each payment.',
+        'past-due' =>
+          'Your plan for ${plan['eventTitle']} still has a payment due.',
+        'paying-off' || 'paid' =>
+          'Your plan for ${plan['eventTitle']} is paid off. Your tickets are on the way.',
+        'open' || 'provisioning' =>
+          'Your payment is still processing. Refresh in a moment.',
+        _ => null,
+      };
+    } catch (_) {
+      _notice = 'Your payment plan is updating. Refresh in a moment.';
+    }
+    if (mounted) context.replace('/tickets');
+  }
+
+  Future<void> _planAction(Map<String, dynamic> plan, String action) =>
+      _run(() async {
+        final Map<String, dynamic> result =
+            await _repository.request('plan/action', <String, dynamic>{
+          'planId': plan['planId'],
+          'action': action,
+          'nativeApp': !kIsWeb,
+        });
+        final String url = result['url'] as String;
+        if (kIsWeb) {
+          await htmlNavigateTo(url);
+        } else {
+          await launchUrlString(url, mode: LaunchMode.externalApplication);
+        }
+      });
+
+  Future<void> _cancelPlan(Map<String, dynamic> plan) async {
+    final num credit = (plan['paid'] as num? ?? 0) -
+        (plan['feeAmount'] as num? ?? 0) +
+        (plan['creditApplied'] as num? ?? 0);
+    final bool? confirmed = await showDialog<bool>(
+        context: context,
+        builder: (BuildContext context) => Theme(
+            data: _walletTheme,
+            child: AlertDialog(
+              title: const Text('Cancel payment plan?'),
+              content: Text(
+                  'Your spot for ${plan['eventTitle']} goes back on sale. '
+                  '${credit > 0 ? '${planMoney(credit)} becomes ticket credit on your account, good for 12 months on any Pluto event. ' : ''}'
+                  'The ${planMoney(plan['feeAmount'])} plan fee isn’t refundable.'),
+              actions: <Widget>[
+                TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Keep my plan')),
+                FilledButton(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFFFB4AB),
+                        foregroundColor: const Color(0xFF3A0A0A)),
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('Cancel plan')),
+              ],
+            )));
+    if (confirmed != true || !mounted) return;
+    await _run(() async {
+      await _repository.request(
+          'plan/cancel', <String, dynamic>{'planId': plan['planId']});
+      _notice = 'Your plan was cancelled. Any credit is now on your account.';
+      await _load();
+    });
+  }
+
   Future<void> _load() async {
     // Provider setup is optional and must not prevent access to in-app tickets.
     if (_showAddToWallet) {
@@ -774,6 +862,15 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
     final wallet =
         _orderId == null && _holderToken == null && _transferToken == null;
     final showOrders = widget.uri.queryParameters['view'] == 'orders';
+    final plans = wallet
+        ? (data?['plans'] as List? ?? <dynamic>[])
+            .map((dynamic p) => Map<String, dynamic>.from(p as Map))
+            .toList()
+        : <Map<String, dynamic>>[];
+    final Map<String, dynamic>? credit = wallet &&
+            ((data?['credit'] as Map?)?['available'] as num? ?? 0) > 0
+        ? Map<String, dynamic>.from(data!['credit'] as Map)
+        : null;
     final hasTickets = tickets.isNotEmpty ||
         (_orderId != null &&
             (data?['status'] == 'paid' || data?['method'] == 'rsvp'));
@@ -869,9 +966,23 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
                 : 'No admission tickets are available for this order. Open Orders for its current status.'),
         ],
       ],
+      if (credit != null)
+        TicketCreditCard(
+            credit: credit, onBrowse: () => htmlNavigateTo('/events')),
+      for (final plan in plans)
+        PaymentPlanCard(
+            plan: plan,
+            busy: _busy || data?['offline'] == true,
+            onAction: _planAction,
+            onCancel: _cancelPlan),
       if (wallet && showOrders && orders.isEmpty && !_busy)
         _panel(children: <Widget>[_title('No orders yet')]),
-      if (wallet && !showOrders && tickets.isEmpty && orders.isEmpty && !_busy)
+      if (wallet &&
+          !showOrders &&
+          tickets.isEmpty &&
+          orders.isEmpty &&
+          plans.isEmpty &&
+          !_busy)
         _panel(children: <Widget>[
           const Icon(Icons.confirmation_number_outlined,
               color: _accent, size: 38),

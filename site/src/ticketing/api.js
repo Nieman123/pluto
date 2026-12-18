@@ -17,7 +17,7 @@ function clientIdentity() {
 }
 export function setUser(value) { user = value; }
 let checkoutSession = null, checkoutReady = Promise.resolve();
-const checkoutPaths = new Set(['checkout', 'rsvp', 'rsvp/verification', 'rsvp/upgrade/verification', 'rsvp/upgrade-access', 'waitlist/verification', 'waitlist/join', 'order', 'cancel', 'checkout-attempt']);
+const checkoutPaths = new Set(['checkout', 'plan/quote', 'plan/checkout', 'plan/cancel', 'plan/view', 'rsvp', 'rsvp/verification', 'rsvp/upgrade/verification', 'rsvp/upgrade-access', 'waitlist/verification', 'waitlist/join', 'order', 'cancel', 'checkout-attempt']);
 export function setCheckoutSession(value) { checkoutSession = value; }
 export function setCheckoutReady(value) { checkoutReady = value; }
 export async function api(path, body = {}, binary = false) {

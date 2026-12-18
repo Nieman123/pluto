@@ -1,6 +1,7 @@
 import { isWalkInEvent } from './admission';
 import { createHash, randomBytes } from 'node:crypto';
 import sanitizeHtml from 'sanitize-html';
+import { validatePaymentPlan, type PaymentPlanSettings } from './payment-plan';
 
 export class TicketingError extends Error {
   constructor(public status: number, message: string, public code = '') { super(message); }
@@ -80,6 +81,7 @@ export interface EventDraft {
   sections: { id: string; type: string; title: string; bodyHtml: string; visible: boolean }[];
   theme: { preset: string; accent: string; font: string };
   offers: Offer[]; pools: { id: string; name: string; capacity: number }[]; promos: Promotion[];
+  paymentPlan?: PaymentPlanSettings;
   tax: { mode: 'sandbox' | 'manual' | 'automatic'; confirmed: boolean; performanceLocationId: string; autoConfigure?: boolean };
 }
 export function validateDraft(raw: any): EventDraft {
@@ -156,14 +158,17 @@ export function validateDraft(raw: any): EventDraft {
     lineup: list(raw.lineup || [], 'lineup', 100).map(a => ({ name: text(a.name, 'artist', 150, true), genre: text(a.genre || '', 'genre', 100), time: text(a.time || '', 'set time', 150), image: media(a.image) })),
     sections, theme: { preset: ['pluto', 'artwork-dark', 'light'].includes(raw.theme?.preset) ? raw.theme.preset : 'pluto', accent,
       font: ['Montserrat', 'SourceCodePro'].includes(raw.theme?.font) ? raw.theme.font : 'Montserrat' }, offers, pools, promos,
+    paymentPlan: validatePaymentPlan(registrationMode === 'tickets' ? raw.paymentPlan : null, startAt),
     tax: { mode: taxMode, confirmed: raw.tax?.confirmed === true, performanceLocationId: text(raw.tax?.performanceLocationId || '', 'performance location', 100), autoConfigure: raw.tax?.autoConfigure === true } };
 }
 export function allMedia(draft: EventDraft): Media[] {
   return [draft.hero, draft.flyer, ...draft.gallery, ...draft.lineup.map(a => a.image)].filter((m): m is Media => !!m);
 }
 export function publicEvent(eventId: string, draft: EventDraft, status: string, revision: number) {
-  const { pools, promos, tax, address, postalCode, venueName, directions, ...content } = draft;
+  const { pools, promos, tax, address, postalCode, venueName, directions, paymentPlan, ...content } = draft;
   return { ...content, id: eventId, status, revision,
+    // The plan's inventory share stays private; buyers only see the terms.
+    ...(paymentPlan?.enabled ? { paymentPlan: { enabled: true, depositAmount: paymentPlan.depositAmount, feeAmount: paymentPlan.feeAmount, maxTickets: paymentPlan.maxTickets, cadences: paymentPlan.cadences, signupEndsAt: paymentPlan.signupEndsAt, finalDueAt: paymentPlan.finalDueAt } } : {}),
     offers: (isWalkInEvent(draft.registrationMode) ? [] : draft.offers.filter(o => o.active)).map(({ stripeProductId, stripeTaxRateIds, taxCode, pools, ...offer }) => offer),
     ...(draft.venueVisibility === 'public' ? { venueName, address, postalCode: postalCode || '', directions } : {}),
   };

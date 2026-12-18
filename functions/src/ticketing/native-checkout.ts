@@ -4,7 +4,7 @@ import { Timestamp } from 'firebase-admin/firestore';
 import type { Catalog } from './catalog';
 import { fail, hash, id, receipt, secret } from './domain';
 
-const eventPaths = new Set(['/checkout', '/rsvp', '/rsvp/verification', '/rsvp/upgrade/verification', '/rsvp/upgrade-access', '/waitlist/verification', '/waitlist/join']);
+const eventPaths = new Set(['/checkout', '/plan/quote', '/plan/checkout', '/plan/cancel', '/plan/view', '/rsvp', '/rsvp/verification', '/rsvp/upgrade/verification', '/rsvp/upgrade-access', '/waitlist/verification', '/waitlist/join']);
 const orderPaths = new Set(['/order', '/cancel', '/checkout-attempt']);
 const expired = () => fail('Your app checkout session expired. Reopen this event from the Pluto app to continue.', 401, 'native-checkout-expired');
 

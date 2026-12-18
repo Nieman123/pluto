@@ -1,5 +1,9 @@
 {
   "indexes": [
+    { "collectionGroup": "ticketingPlans", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "status", "order": "ASCENDING" }, { "fieldPath": "nextChargeAt", "order": "ASCENDING" }] },
+    { "collectionGroup": "ticketingPlans", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "status", "order": "ASCENDING" }, { "fieldPath": "graceEndsAt", "order": "ASCENDING" }] },
+    { "collectionGroup": "ticketingPlans", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "status", "order": "ASCENDING" }, { "fieldPath": "remindAt", "order": "ASCENDING" }] },
+    { "collectionGroup": "ticketingPlans", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "ownerUid", "order": "ASCENDING" }, { "fieldPath": "status", "order": "ASCENDING" }] },
     { "collectionGroup": "ticketingOrders", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "status", "order": "ASCENDING" }, { "fieldPath": "nextCheckoutCloseAt", "order": "ASCENDING" }] },
     { "collectionGroup": "ticketingOrders", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "method", "order": "ASCENDING" }, { "fieldPath": "status", "order": "ASCENDING" }, { "fieldPath": "email", "order": "ASCENDING" }] },
     { "collectionGroup": "ticketingOrders", "queryScope": "COLLECTION", "fields": [{ "fieldPath": "method", "order": "ASCENDING" }, { "fieldPath": "status", "order": "ASCENDING" }, { "fieldPath": "ownerUid", "order": "ASCENDING" }] },

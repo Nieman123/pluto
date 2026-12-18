@@ -21,6 +21,14 @@ export function ticketGrantsFestival(ticket: any, order: any): boolean {
   return true;
 }
 
+export function planGrantsFestival(plan: any): boolean {
+  return !!plan && plan.kind === 'installments' && ['active', 'past-due', 'paying-off'].includes(plan.status) && !plan.disputeId;
+}
+
+export function planChangeAffectsAccess(before: any, after: any) {
+  return planGrantsFestival(before) !== planGrantsFestival(after) || before?.ownerUid !== after?.ownerUid;
+}
+
 export function eventIdsOf(festival: any): string[] {
   return Array.isArray(festival?.eventIds)
     ? [...new Set(festival.eventIds.filter((id: unknown) => typeof id === 'string' && id.length > 0) as string[])]
@@ -38,16 +46,20 @@ export async function syncFestivalAccess(db: Firestore, festivalId: string, even
     const order = ticket.orderId ? (await db.collection('ticketingOrders').doc(ticket.orderId).get()).data() : undefined;
     if (ticketGrantsFestival(ticket, order)) { hasTicket = true; break; }
   }
+  // Buyers on an active payment plan get the full hub before their tickets issue.
+  const hasPlan = (await db.collection('ticketingPlans').where('ownerUid', '==', uid).get()).docs
+    .some(doc => planGrantsFestival(doc.data()) && linked.has(doc.data().eventId));
   const ref = db.collection(festivalAccessCollection).doc(festivalAccessId(festivalId, uid));
   return db.runTransaction(async tx => {
     const existing = (await tx.get(ref)).data();
     const sources: Record<string, boolean> = { ...(existing?.sources || {}) };
     if (hasTicket) sources.ticket = true; else delete sources.ticket;
+    if (hasPlan) sources.plan = true; else delete sources.plan;
     if (!Object.values(sources).some(Boolean)) {
       if (existing) tx.delete(ref);
       return false;
     }
-    if (existing?.sources?.ticket === sources.ticket) return true;
+    if (existing?.sources?.ticket === sources.ticket && existing?.sources?.plan === sources.plan) return true;
     tx.set(ref, { uid, festivalId, sources, updatedAt: FieldValue.serverTimestamp() }, { merge: false });
     return true;
   });
@@ -129,3 +141,10 @@ export async function deleteFestivalUserData(db: Firestore, uid: string) {
     for (const row of rows.docs) await row.ref.delete();
   }
 }
+
+export const festivalPlanAccessWorker = onDocumentWritten({ ...options, document: 'ticketingPlans/{planId}' }, async event => {
+  const before = event.data?.before.data(), after = event.data?.after.data();
+  if (!planChangeAffectsAccess(before, after)) return;
+  const db = getFirestore();
+  for (const plan of [before, after]) if (plan?.ownerUid && plan.eventId) await syncTicketOwners(db, plan.eventId, [plan.ownerUid]);
+});

@@ -11,22 +11,104 @@ export function initCheckout() {
   const rsvp = ['rsvp', 'rsvp-approval'].includes(config.registrationMode);
   const nativeApp = new URLSearchParams(location.search).get('native_app') === '1';
   const openTickets = orderId => { location.href = checkoutDestination(orderId, nativeApp); };
+  const openPlan = plan => { location.href = plan.orderId && plan.status === 'paid' ? checkoutDestination(plan.orderId, nativeApp) : `${nativeApp ? '/tickets/checkout-return' : '/app/tickets'}?plan=${plan.planId}`; };
   if (nativeApp) form.querySelector('a[href="/app/tickets"]')?.setAttribute('href', `${config.nativeAppScheme}://tickets`);
   const initiallyClosed = form.querySelector('[type=submit]').disabled;
   let checkout, result, frozen, countdown, checkingSaved = false, closing = false;
   let account = null, profileName = '';
+  const payment = initPaymentOptions();
   const nativeContext = !!handoff && nativeApp;
   let nativePending = nativeContext;
   const contacts = { buyerName: form.elements.buyerName, email: form.elements.email };
   const filledFromAccount = new Map();
   const selectedItems = () => [...form.querySelectorAll('[data-ticket-quantity]')].filter(s => Number(s.value) > 0).map(s => ({ offerId: s.name, quantity: Number(s.value) }));
   const freeRsvp = request => request.checkoutKind ? request.checkoutKind === 'rsvp' : rsvp && !request.items.some(item => config.offers.find(o => o.id === item.offerId)?.unitAmount > 0);
+  // Pay over time and Pluto ticket credit. The server quote is authoritative:
+  // every amount and date shown here comes from /plan/quote, never local math.
+  function initPaymentOptions() {
+    const box = form.querySelector('#payment-options'), state = { quote: null, timer: 0, seq: 0, key: '' };
+    const choice = () => form.querySelector('[name=payPlan]:checked')?.value || 'full';
+    const useCredit = () => !!form.elements.useCredit?.checked;
+    const plansOffered = !!config.paymentPlan?.enabled;
+    const show = (selector, visible) => { const node = box?.querySelector(selector); if (node) node.hidden = !visible; };
+    function render() {
+      if (!box) return;
+      const quote = state.quote, items = selectedItems(), cadence = choice();
+      const paid = items.some(item => config.offers.find(o => o.id === item.offerId)?.unitAmount > 0);
+      box.hidden = !paid || frozen != null && frozen.checkoutKind !== 'plan' || (!plansOffered && !(quote?.credit > 0));
+      const credit = quote?.credit || 0;
+      show('#credit-callout', credit > 0);
+      if (credit > 0) box.querySelector('[data-credit-amount]').textContent = `${money(credit)} Pluto ticket credit`;
+      if (credit > 0) box.querySelector('[data-credit-expiry]').textContent = useCredit() ? `${money(quote.full.creditApplied)} applied to this order` : 'Not applied to this order';
+      const full = box.querySelector('[data-pay-summary=full]');
+      if (full) full.textContent = quote ? quote.full.dueToday ? `${money(quote.full.dueToday)} today${quote.full.creditApplied ? ` after ${money(quote.full.creditApplied)} credit` : ''}` : `Covered by your credit · Nothing to pay today` : 'One payment today';
+      for (const option of quote?.plans || []) {
+        const label = box.querySelector(`[data-plan-choice="${option.cadence}"]`); if (!label) continue;
+        const input = label.querySelector('input'); input.disabled = !option.available || !!frozen;
+        label.classList.toggle('is-unavailable', !option.available);
+        if (!option.available && input.checked) form.querySelector('[name=payPlan][value=full]').checked = true;
+        const count = option.installments?.length || 0, each = count ? option.installments[0].amount : 0;
+        label.querySelector('[data-pay-summary]').textContent = option.available ? `${money(option.dueToday)} today, then ${count} ${option.cadence === 'monthly' ? 'monthly ' : ''}payment${count === 1 ? '' : 's'} of ${count > 1 && option.installments.some(e => e.amount !== each) ? 'about ' : ''}${money(each)}${option.cadence === 'monthly' ? '' : ' every 2 weeks'}` : option.reason;
+      }
+      const plan = cadence !== 'full' ? quote?.plans?.find(p => p.cadence === cadence && p.available) : null;
+      show('#plan-sign-in', plansOffered && !quote?.signedIn && !!items.length && paid);
+      show('#plan-schedule', !!plan);
+      if (plan) {
+        box.querySelector('[data-plan-lines]').innerHTML = [
+          `<li><span>Today</span><span>${money(plan.dueToday)}</span><small>${money(plan.deposit)} deposit + ${money(plan.fee)} plan fee</small></li>`,
+          ...plan.installments.map(entry => `<li><span>${esc(entry.label)}</span><span>${money(entry.amount)}</span></li>`)].join('');
+        const terms = quote.terms;
+        box.querySelector('[data-plan-note]').textContent = `${plan.creditApplied ? `${money(plan.creditApplied)} credit applied first. ` : ''}Your tickets are held for you now. They unlock in the Pluto app after your final payment${terms ? `, due by ${terms.finalDueLabel}` : ''}. You can pay early or change your card anytime.`;
+      }
+      cartSummaryText();
+    }
+    function cartSummaryText() {
+      const quote = state.quote, cadence = choice(), total = document.querySelector('#ticket-total');
+      if (!quote || !total || rsvp) return;
+      const plan = cadence !== 'full' ? quote.plans.find(p => p.cadence === cadence && p.available) : null;
+      if (plan) total.textContent = `${money(quote.total)} total · ${money(plan.dueToday)} due today`;
+      else if (quote.full.creditApplied) total.textContent = `${money(quote.total)} total · ${money(quote.full.creditApplied)} credit · ${money(quote.full.dueToday)} due today`;
+      else if (quote.discount) total.textContent = `${money(quote.total)} after promotion`;
+    }
+    async function load() {
+      const items = selectedItems(), paid = items.some(item => config.offers.find(o => o.id === item.offerId)?.unitAmount > 0);
+      if (!box || !paid || frozen || config.preview || (!plansOffered && !account)) { state.quote = null; render(); return; }
+      const body = { eventId: config.eventId, items, promoCode: form.elements.promoCode?.value || '', useCredit: form.elements.useCredit ? useCredit() : true };
+      const key = JSON.stringify([body, account?.uid || '']);
+      if (key === state.key) { render(); return; }
+      state.key = key; const seq = ++state.seq;
+      try { const quote = await api('plan/quote', body); if (seq === state.seq) { state.quote = quote; render(); } }
+      catch { if (seq === state.seq) { state.quote = null; state.key = ''; render(); } }
+    }
+    box?.addEventListener('change', event => { if (event.target.matches('[name=payPlan],[name=useCredit]')) { if (event.target.name === 'useCredit') load(); render(); cartSummary(); } });
+    return {
+      refresh(force = false) { if (force) state.key = ''; clearTimeout(state.timer); state.timer = setTimeout(load, 250); render(); },
+      buttonLabel() {
+        const quote = state.quote, cadence = choice();
+        if (cadence !== 'full' && !account) return 'Sign in to pay over time';
+        if (cadence !== 'full' && quote?.plans?.some(p => p.cadence === cadence && p.available)) return 'Continue to deposit';
+        if (quote?.full.creditApplied && useCredit()) return quote.full.dueToday ? `Use credit & pay ${money(quote.full.dueToday)}` : 'Get tickets with my credit';
+        return 'Continue to payment';
+      },
+      request() {
+        const quote = state.quote, cadence = choice();
+        const plan = cadence !== 'full' ? quote?.plans?.find(p => p.cadence === cadence && p.available) : null;
+        if (cadence !== 'full' && !account) { const link = box?.querySelector('#plan-sign-in a'); if (link) location.assign(link.href); throw new Error('Sign in to pay over time.'); }
+        if (cadence !== 'full' && !plan) throw new Error('That payment schedule is not available for this cart. Choose another option.');
+        if (plan && !form.elements.planAgree?.checked) throw new Error('Review and accept the payment plan terms to continue.');
+        if (plan) return { checkoutKind: 'plan', cadence, agreed: true, useCredit: useCredit() || !form.elements.useCredit };
+        if (quote?.full.creditApplied && useCredit()) return { checkoutKind: 'plan', cadence: null, useCredit: true };
+        return {};
+      },
+    };
+  }
   function cartSummary() {
     const items = selectedItems(), paid = !!items.some(item => config.offers.find(o => o.id === item.offerId)?.unitAmount > 0);
     const total = items.reduce((n, item) => n + item.quantity * (config.offers.find(o => o.id === item.offerId)?.unitAmount || 0), 0);
     document.querySelector('#ticket-total').textContent = rsvp && !paid ? 'Free RSVP · One pass per named person' : `${money(total)} before any promotion${config.registrationMode === 'rsvp-approval' && paid ? ' · Approved RSVP required' : ''}`;
     form.querySelector('[data-payment-only]')?.toggleAttribute('hidden', rsvp && !paid);
-    form.querySelector('[type=submit]').textContent = checkingSaved ? 'Checking previous checkout…' : frozen ? freeRsvp(frozen) ? 'Resume RSVP request' : 'Resume reserved checkout' : !rsvp || paid ? 'Continue to payment' : config.registrationMode === 'rsvp-approval' ? 'Request RSVP' : 'Confirm RSVP';
+    form.querySelector('[type=submit]').textContent = checkingSaved ? 'Checking previous checkout…' : frozen ? freeRsvp(frozen) ? 'Resume RSVP request' : 'Resume reserved checkout' : !rsvp || paid ? payment.buttonLabel() : config.registrationMode === 'rsvp-approval' ? 'Request RSVP' : 'Confirm RSVP';
+    payment.refresh();
   }
   async function verifyContact(request, upgrade = false) {
     const verification = await api(upgrade ? 'rsvp/upgrade/verification' : 'rsvp/verification', { eventId: config.eventId, email: request.email });
@@ -59,7 +141,7 @@ export function initCheckout() {
   }
   window.addEventListener('pluto-auth', event => {
     if (nativeContext) return;
-    account = event.detail; profileName = ''; syncContact();
+    account = event.detail; profileName = ''; syncContact(); payment.refresh(true);
   });
   window.addEventListener('pluto-profile', event => {
     if (nativeContext) return;
@@ -78,7 +160,7 @@ export function initCheckout() {
     cartSummary();
   }
   const nativeReady = nativePending ? api('native-checkout/redeem', { handoff, eventId: config.eventId }).then(session => {
-    setCheckoutSession(session); account = session.account; profileName = ''; syncContact();
+    setCheckoutSession(session); account = session.account; profileName = ''; syncContact(); payment.refresh(true);
   }).catch(() => {
     // Never substitute an unrelated account from this browser's stored login.
     setCheckoutSession({ token: null }); account = null; profileName = ''; syncContact();
@@ -97,8 +179,12 @@ export function initCheckout() {
     request.checkoutKind ||= freeRsvp(request) ? 'rsvp' : 'payment';
     frozen = request; localStorage.setItem(storageKey, JSON.stringify(frozen));
     lockCart();
-    try { result = await api(freeRsvp(frozen) ? 'rsvp' : 'checkout', frozen); }
+    try {
+      result = await api(freeRsvp(frozen) ? 'rsvp' : frozen.checkoutKind === 'plan' ? 'plan/checkout' : 'checkout', frozen);
+      if (frozen.checkoutKind === 'plan') { result.orderId = result.planId; frozen.planId = result.planId; localStorage.setItem(storageKey, JSON.stringify(frozen)); }
+    }
     catch (error) {
+      if (frozen.checkoutKind === 'plan' && [400, 401, 403, 409].includes(error.status)) { localStorage.removeItem(storageKey); frozen = null; lockCart(); throw error; }
       if ([400, 403, 409].includes(error.status)) {
         const attempt = await api('checkout-attempt', { accessKey: request.accessKey }).catch(() => null);
         if (frozen === request && attempt?.exists === false) { localStorage.removeItem(storageKey); frozen = null; lockCart(); }
@@ -108,7 +194,8 @@ export function initCheckout() {
     // A tab-return check may have already closed this attempt while the
     // original checkout request was in flight.
     if (frozen !== request) return;
-    localStorage.setItem(`pluto-order-${result.orderId}`, frozen.accessKey);
+    if (frozen.checkoutKind !== 'plan') localStorage.setItem(`pluto-order-${result.orderId}`, frozen.accessKey);
+    if (frozen.checkoutKind === 'plan' && ['paid', 'paying-off', 'active'].includes(result.status)) { localStorage.removeItem(storageKey); openPlan(result); return; }
     if (freeRsvp(frozen) || result.status === 'paid') { localStorage.removeItem(storageKey); openTickets(result.orderId); return; }
     if (['expired', 'cancelled'].includes(result.status)) { localStorage.removeItem(storageKey); frozen = null; lockCart(); throw new Error('The previous reservation has closed. Choose your tickets again.'); }
     document.querySelector('#checkout-cancel').hidden = false;
@@ -117,13 +204,13 @@ export function initCheckout() {
     if (!window.Stripe) await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = 'https://js.stripe.com/endive/stripe.js'; script.onload = resolve; script.onerror = () => reject(new Error('The payment form could not load. Check your connection and retry.')); document.head.append(script); });
     const current = result;
     const embedded = await window.Stripe(current.publishableKey).createEmbeddedCheckoutPage({ fetchClientSecret: async () => current.clientSecret,
-      onComplete: () => { if (frozen === request) { clearSavedCart(); openTickets(current.orderId); } } });
+      onComplete: () => { if (frozen === request) { clearSavedCart(); if (request.checkoutKind === 'plan') openPlan(current); else openTickets(current.orderId); } } });
     if (frozen !== request || closing) { embedded.destroy(); return; }
     if (current.expiresAt <= Date.now()) { embedded.destroy(); await closeReservation(); return; }
     checkout = embedded;
     checkout.mount('#stripe-checkout'); form.hidden = true; document.querySelector('#checkout-cancel').hidden = false;
     document.querySelector('.native-event').classList.add('checkout-active'); document.querySelector('.native-layout').classList.add('checkout-active');
-    document.querySelector('#tickets').scrollIntoView({ block: 'start' }); message('Complete your payment below. Your tickets will appear in the Pluto app.');
+    document.querySelector('#tickets').scrollIntoView({ block: 'start' }); message(request.checkoutKind === 'plan' && request.cadence ? 'Pay your deposit below. Your card is saved for the scheduled payments.' : 'Complete your payment below. Your tickets will appear in the Pluto app.');
     const tick = () => {
       const remaining = Math.max(0, Math.ceil((current.expiresAt - Date.now()) / 1000));
       document.querySelector('#checkout-countdown').textContent = remaining ? `Ticket reservation: ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}` : 'Reservation ended. Checking payment status…';
@@ -141,6 +228,7 @@ export function initCheckout() {
         if (rsvp ? items.length !== 1 || items[0].quantity !== 1 : !items.length) throw new Error(rsvp ? 'Choose one free RSVP or paid VIP option. Each person registers separately.' : 'Choose at least one ticket.');
         const request = { eventId: config.eventId, accessKey: accessKey(), items, promoCode: data.get('promoCode'), name: data.get('buyerName'), email: data.get('email'), ...attribution };
         request.checkoutKind = freeRsvp(request) ? 'rsvp' : 'payment';
+        if (!rsvp) Object.assign(request, payment.request());
         if (freeRsvp(request)) { request.promoCode = ''; await verifyContact(request); }
         else if (config.registrationMode === 'rsvp-approval') {
           await verifyContact(request, true);
@@ -158,10 +246,11 @@ export function initCheckout() {
     closing = true;
     checkout?.destroy(); checkout = null; clearInterval(countdown);
     try {
-      const closed = await api('cancel', { orderId, accessKey: request.accessKey });
+      const closed = request.checkoutKind === 'plan' ? await api('plan/cancel', { planId: orderId, eventId: config.eventId }) : await api('cancel', { orderId, accessKey: request.accessKey });
       if (frozen !== request) return;
       clearSavedCart();
-      if (closed.status === 'paid') openTickets(orderId);
+      if (request.checkoutKind === 'plan' && closed.status !== 'expired') openPlan({ planId: orderId });
+      else if (closed.status === 'paid') openTickets(orderId);
       else message('Your reservation is closed. You can choose another cart.');
     } finally { closing = false; }
   }
@@ -183,6 +272,14 @@ export function initCheckout() {
     const previous = frozen;
     checkingSaved = true; lockCart();
     try {
+      if (previous.checkoutKind === 'plan') {
+        const plan = previous.planId ? await api('plan/view', { planId: previous.planId, eventId: config.eventId, refresh: true }).catch(() => null) : null;
+        if (frozen !== previous) return;
+        if (!plan || ['expired', 'cancelled', 'refunded'].includes(plan.status)) { clearSavedCart(); message('Your previous reservation closed. Choose tickets for a new checkout.'); }
+        else if (!['provisioning', 'open'].includes(plan.status)) { clearSavedCart(); message(plan.kind === 'installments' ? 'Your payment plan is active. Manage it in My tickets.' : 'Your previous checkout is complete. Your tickets are in the Pluto app.'); }
+        else message('Your previous cart is saved. Continue to resume the same payment attempt.');
+        return;
+      }
       const attempt = await api('checkout-attempt', { accessKey: previous.accessKey });
       if (frozen !== previous) return;
       if (attempt.eventId && attempt.eventId !== config.eventId) return;
@@ -200,6 +297,7 @@ export function initCheckout() {
   if (saved && !config.preview) { try {
     const parsed = JSON.parse(saved);
     if (parsed.eventId !== config.eventId || !/^[a-f0-9]{64}$/.test(parsed.accessKey) || !Array.isArray(parsed.items)) throw new Error('Invalid saved checkout');
+    if (parsed.checkoutKind === 'plan' && parsed.planId && !/^[a-f0-9]{64}$/.test(parsed.planId)) throw new Error('Invalid saved checkout');
     frozen = parsed; lockCart(); reconcileSavedCart();
   } catch { clearSavedCart(); } }
   // Browser Back may restore this page from bfcache without rerunning init.

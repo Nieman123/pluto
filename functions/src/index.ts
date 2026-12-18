@@ -15,7 +15,7 @@ import { deploymentConfig } from './deployment-config';
 import { androidLinkStatements } from './android-links';
 import { iosLinkAssociation } from './ios-links';
 export { accountDeletionWorker, accountDeletionMaintenance } from './account-deletion-workers';
-export { festivalTicketAccessWorker, festivalOrderAccessWorker, festivalAccessBackfillWorker } from './festival-access';
+export { festivalTicketAccessWorker, festivalOrderAccessWorker, festivalPlanAccessWorker, festivalAccessBackfillWorker } from './festival-access';
 export { festivalUpdatePushWorker, festivalSetReminderWorker, festivalSetChangePushWorker } from './festival-push';
 export { adminMcp } from './admin-mcp';
 import { legalRouter } from './legal-pages';
