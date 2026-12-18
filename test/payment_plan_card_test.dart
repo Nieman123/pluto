@@ -82,7 +82,7 @@ void main() {
   testWidgets('credit card shows the balance and how to use it', (tester) async {
     var browsed = false;
     await tester.pumpWidget(_host(TicketCreditCard(
-        credit: <String, dynamic>{
+        credit: const <String, dynamic>{
           'available': 5000,
           'credits': <dynamic>[
             <String, dynamic>{'remaining': 5000, 'expiresAt': 1798761600000}
