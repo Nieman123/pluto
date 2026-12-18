@@ -427,16 +427,36 @@ export class Orders extends Catalog {
           nextFinancialCheckAt: nextFinancialCheckAt({ ...current, financialBlocked: !!reason, financialReviewReason: reason }, reconciledAt),
           disputeId: dispute?.id || '', disputeStatus: dispute?.status || '' });
       });
-    } else if (session.status === 'expired') await this.release(orderId);
+    } else if (session.status === 'expired') { await this.release(orderId); await this.clearAbandonedHold(orderId); }
     else if (session.status === 'complete') {
       const intent = typeof session.payment_intent === 'object' ? session.payment_intent : null;
-      if (intent?.status === 'canceled' || intent?.status === 'requires_payment_method') await this.release(orderId);
+      if (intent?.status === 'canceled' || intent?.status === 'requires_payment_method') { await this.release(orderId); await this.clearAbandonedHold(orderId); }
       else await this.db.runTransaction(async tx => {
         const ref = this.order(orderId), latest = (await tx.get(ref)).data();
         if (latest && pendingCheckoutStatuses.includes(latest.status)) tx.update(ref, { status: 'processing' });
       });
     }
     return session;
+  }
+  /**
+   * A payment_intent webhook places the financial hold before the checkout outcome is known.
+   * When the checkout expired unpaid and Stripe confirms no money was taken, nothing is left to review.
+   */
+  private async clearAbandonedHold(orderId: string) {
+    const order = (await this.order(orderId).get()).data() as Order | undefined;
+    const abandoned = (o: Order) => o.status === 'expired' && !(o as any).paidAt && !!o.financialBlocked && !o.financialReviewReason && !o.reviewReason && !(o as any).disputeId;
+    if (!order || !abandoned(order)) return;
+    if (order.paymentIntentId) {
+      const intent = await this.stripe().paymentIntents.retrieve(order.paymentIntentId, { expand: ['latest_charge'] });
+      const charge = intent.latest_charge && typeof intent.latest_charge === 'object' ? intent.latest_charge : null;
+      if (!['canceled', 'requires_payment_method'].includes(intent.status) || (intent.amount_received || 0) > 0 || charge?.paid || charge?.captured) return;
+    }
+    await this.db.runTransaction(async tx => {
+      const ref = this.order(orderId), current = (await tx.get(ref)).data() as Order | undefined;
+      // A newer webhook or verifier owns the hold; leave it in place.
+      if (!current || !abandoned(current) || current.financialCheckId !== order.financialCheckId || current.paymentIntentId !== order.paymentIntentId) return;
+      tx.update(ref, { financialBlocked: false, financialReconciledAt: Date.now() });
+    });
   }
   protected async paymentVerified(_orderId: string, _checkId: string) { /* Operations reconciles refund allocations before admission is unlocked. */ }
   async fulfill(orderId: string, payment: Record<string, unknown>, verifiedUnits?: Unit[], chargeCreatedSeconds?: number) {

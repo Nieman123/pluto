@@ -390,3 +390,22 @@ test('A8: provider success followed by a lost response recovers without duplicat
     assert.equal((await h.service.event(eid).collection('pools').doc('friday').get()).data().sold, 0);
   } finally { await h.cleanup(); }
 });
+
+for (const outcome of ['canceled', 'processing']) test(`an abandoned card checkout only clears its payment hold when Stripe took no money (${outcome})`, async () => {
+  const h = harness(), refs = [];
+  try {
+    const eid = await h.event(), result = await h.service.checkout(h.request(eid), null);
+    const order = (await h.service.order(result.orderId).get()).data(), session = h.sessions.get(order.sessionId), pi = `pi_${h.prefix}_abandoned`;
+    const intent = { id: pi, metadata: session.metadata, livemode: false, currency: 'usd', amount: order.total, amount_received: 0, status: outcome, latest_charge: null };
+    h.intents.set(pi, intent); session.payment_intent = intent;
+    let ref = await inbox(h, result.orderId, 'payment_intent.canceled', pi); refs.push(ref); await h.service.processWebhook(ref.id);
+    assert.equal((await h.service.order(result.orderId).get()).data().financialBlocked, true, 'hold while the checkout is still open');
+    session.status = 'expired';
+    ref = await inbox(h, result.orderId, 'checkout.session.expired', session.id); refs.push(ref); await h.service.processWebhook(ref.id);
+    const after = (await h.service.order(result.orderId).get()).data();
+    assert.equal(after.status, 'expired');
+    assert.equal(after.financialBlocked, outcome !== 'canceled');
+    const health = await h.service.health(h.staff, true);
+    assert.equal(JSON.stringify(health).includes(`order_${result.orderId}`), outcome !== 'canceled');
+  } finally { await h.cleanup(); for (const ref of refs) await ref.delete(); }
+});
