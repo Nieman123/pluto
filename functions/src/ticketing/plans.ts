@@ -19,6 +19,8 @@ import {
 } from './payment-plan';
 
 const day = 86400000;
+/** Bump when the payment plan terms on /terms#payment-plans change. Stored on every plan as proof of what the buyer agreed to. */
+export const planTermsVersion = '2026-12-18';
 export const planOpenStatuses = ['provisioning', 'open'];
 export const planLiveStatuses = ['active', 'past-due'];
 const terminal = ['paid', 'cancelled', 'refunded', 'expired'];
@@ -39,6 +41,8 @@ export interface Plan {
   nextChargeAt?: number | null; remindAt?: number | null; remindedFor?: number; failedAt?: number | null; graceEndsAt?: number | null; failures?: number;
   lastFailure?: string; chargeLeaseUntil?: number; pendingAttempt?: { key: string; at: number; index: number } | null;
   manualSessions?: { id: string; kind: 'due' | 'balance' | 'card'; until: number }[];
+  pausedAt?: number | null; pausedBy?: string; pauseNote?: string; pausedGraceLeft?: number | null;
+  consent?: { agreedAt: number; ip: string; forwardedFor: string; userAgent: string; termsVersion: string; termsUrl: string; platform: 'app' | 'web'; scheduleShown: { dueAt: number; amount: number }[]; dueToday: number; feeAmount: number; total: number };
   orderId?: string; creditId?: string; cancelledAt?: number; cancelReason?: string; reviewReason?: string; disputeId?: string; overpaid?: number;
 }
 
@@ -145,7 +149,7 @@ export class Plans extends Communications {
   }
 
   /** Starts a credit purchase or a payment plan. Mirrors checkout(): idempotent on the client's access key. */
-  async planCheckout(raw: any, rawActor: DecodedIdToken | null) {
+  async planCheckout(raw: any, rawActor: DecodedIdToken | null, context: { ip?: string; forwardedFor?: string; userAgent?: string } = {}) {
     const actor = this.planAccount(rawActor);
     const eventId = id(raw.eventId), planId = hash(receipt(raw.accessKey)), ref = this.plan(planId), cadence = this.cadence(raw.cadence);
     if (cadence && raw.agreed !== true) fail('Review and accept the payment plan terms to continue.', 400, 'plan-terms');
@@ -193,6 +197,9 @@ export class Plans extends Communications {
         startAt: draft.startAt, timezone: draft.timezone, creditApplied: quote.creditApplied, creditAllocations: allocations, feeAmount: quote.fee, dueToday: quote.dueToday,
         schedule: quote.installments.map(entry => ({ ...entry, paid: 0 })), payments: [], paidAmount: 0, feePaid: 0, planned: !!cadence,
         status: 'provisioning', providerState: quote.dueToday > 0 ? 'not-sent' : 'not-required', createdAt: now, expiresAt: now + checkoutHoldMs, apiVersion,
+        ...(cadence ? { consent: { agreedAt: now, ip: String(context.ip || '').slice(0, 64), forwardedFor: String(context.forwardedFor || '').slice(0, 200), userAgent: String(context.userAgent || '').slice(0, 300), termsVersion: planTermsVersion,
+          termsUrl: '/terms#payment-plans', platform: raw.nativeApp === true ? 'app' as const : 'web' as const, scheduleShown: quote.installments.map(entry => ({ dueAt: entry.dueAt, amount: entry.amount })),
+          dueToday: quote.dueToday, feeAmount: quote.fee, total: priced.total } } : {}),
         ...(raw.nativeApp === true ? { nativeApp: true } : {}), manualSessions: [] } satisfies Partial<Plan> & Record<string, unknown>);
     });
     let plan = (await ref.get()).data() as Plan;
@@ -380,8 +387,9 @@ export class Plans extends Communications {
       tx.update(ref, { payments: [...plan.payments, payment], schedule, paidAmount, overpaid: (plan.overpaid || 0) + overpaid,
         status: finished ? 'paying-off' : stillLate ? 'past-due' : 'active',
         ...(stillLate ? {} : { failedAt: null, graceEndsAt: null, failures: 0, lastFailure: '' }),
-        nextChargeAt: finished ? null : stillLate ? plan.nextChargeAt ?? now : nextDue,
-        remindAt: finished || nextDue === null || stillLate ? null : Math.max(now, nextDue - planReminderDays * day), pendingAttempt: null, chargeLeaseUntil: 0 });
+        nextChargeAt: finished || plan.pausedAt ? null : stillLate ? plan.nextChargeAt ?? now : nextDue,
+        remindAt: finished || plan.pausedAt || nextDue === null || stillLate ? null : Math.max(now, nextDue - planReminderDays * day), pendingAttempt: null, chargeLeaseUntil: 0,
+        ...(plan.pausedAt && !stillLate ? { pausedGraceLeft: null } : {}) });
       if (!finished) this.queuePlanEmail(tx, planId, 'plan-payment', plan, { amount, note: this.scheduleNote({ ...plan, schedule, paidAmount }) }, intent.id);
       payoff = finished;
     });
@@ -440,10 +448,12 @@ export class Plans extends Communications {
       if (!plan || !planLiveStatuses.includes(plan.status) || ((plan as any).chargeLeaseId && (plan as any).chargeLeaseId !== leaseId)) return;
       const failedAt = plan.failedAt || now, failures = (plan.failures || 0) + 1, graceEndsAt = failedAt + planGraceDays * day;
       const retry = nextRetryAt(failedAt, failures - 1);
-      tx.update(ref, { status: 'past-due', failedAt, graceEndsAt, failures, lastFailure: text(reason.slice(0, 300), 'reason', 300), lastFailedIntentId: intentId || '',
-        pendingAttempt: null, chargeLeaseUntil: 0, remindAt: null,
+      // A charge already in flight when staff paused the plan: record it, but keep the clock stopped.
+      const paused = !!plan.pausedAt;
+      tx.update(ref, { status: 'past-due', failedAt, graceEndsAt: paused ? null : graceEndsAt, failures, lastFailure: text(reason.slice(0, 300), 'reason', 300), lastFailedIntentId: intentId || '',
+        pendingAttempt: null, chargeLeaseUntil: 0, remindAt: null, ...(paused ? { pausedGraceLeft: Math.max(graceEndsAt - now, day) } : {}),
         // After the last retry the plan is cancelled when grace ends (see planMaintenance).
-        nextChargeAt: retry !== null && retry <= graceEndsAt ? retry : null });
+        nextChargeAt: paused ? null : retry !== null && retry <= graceEndsAt ? retry : null });
       const due = amountDueNow(plan, now);
       const kind: EmailKind | null = failures <= 2 ? 'plan-failed' : failures === 3 ? 'plan-final-notice' : null;
       if (kind) this.queuePlanEmail(tx, planId, kind, plan, { amount: due, note: `Update your card or pay ${money(due)} by ${dateLabel(graceEndsAt, plan.timezone)} to keep your tickets. After that date your order is cancelled, the tickets go back on sale, and the ${money(plan.paidAmount + plan.creditApplied)} you have paid toward tickets becomes Pluto ticket credit for 12 months.` }, `${failedAt}-${failures}`);
@@ -468,7 +478,7 @@ export class Plans extends Communications {
       nextPayment: next >= 0 ? { dueAt: plan.schedule[next].dueAt, amount: plan.schedule[next].amount - plan.schedule[next].paid, label: dateLabel(plan.schedule[next].dueAt, plan.timezone) } : null,
       schedule: plan.schedule.map(entry => ({ dueAt: entry.dueAt, amount: entry.amount, paid: entry.paid, label: dateLabel(entry.dueAt, plan.timezone) })),
       graceEndsAt: plan.graceEndsAt || null, graceEndsLabel: plan.graceEndsAt ? dateLabel(plan.graceEndsAt, plan.timezone) : '', lastFailure: plan.status === 'past-due' ? plan.lastFailure || '' : '',
-      orderId: plan.orderId || '', creditId: plan.creditId || '', createdAt: plan.createdAt, cancelledAt: plan.cancelledAt || null };
+      orderId: plan.orderId || '', creditId: plan.creditId || '', createdAt: plan.createdAt, cancelledAt: plan.cancelledAt || null, paused: !!plan.pausedAt };
   }
   async myPlans(actor: DecodedIdToken) {
     const docs = (await this.db.collection('ticketingPlans').where('ownerUid', '==', actor.uid).get()).docs;
@@ -708,8 +718,21 @@ export class Plans extends Communications {
       else if (plan.status === 'provisioning' && plan.dueToday > 0) await this.provisionPlan(doc.id, plan);
       else if (plan.sessionId) await this.verifyPlanSession(doc.id);
     });
+    const cancelledEvents = new Map<string, boolean>();
+    const eventCancelled = async (eventId: string) => {
+      if (!cancelledEvents.has(eventId)) cancelledEvents.set(eventId, (await this.event(eventId).get()).data()?.status === 'cancelled');
+      return cancelledEvents.get(eventId)!;
+    };
+    // A cancelled event never charges plan holders again. Staff then refund the plans from the dashboard.
+    const stopIfCancelled = async (doc: FirebaseFirestore.QueryDocumentSnapshot) => {
+      const plan = doc.data() as Plan;
+      if (!(await eventCancelled(plan.eventId))) return false;
+      await this.pausePlan(doc.id, 'Event cancelled. Charges stopped automatically.', 'system', true);
+      return true;
+    };
     await run(due.docs, async doc => {
       const plan = doc.data() as Plan;
+      if (await stopIfCancelled(doc)) return;
       for (const session of plan.manualSessions || []) await this.verifyPlanSession(doc.id, session.id);
       const processing = (plan as any).processingIntentId;
       if (processing) {
@@ -722,10 +745,12 @@ export class Plans extends Communications {
     });
     await run(grace.docs, async doc => {
       const plan = doc.data() as Plan;
+      if (await stopIfCancelled(doc)) return;
       if (plan.graceEndsAt && plan.graceEndsAt <= Date.now() && !plan.nextChargeAt) await this.cancelToCredit(doc.id, `Payment not received within ${planGraceDays} days.`);
     });
     await run(payoffs.docs, doc => this.payoff(doc.id));
     await run(reminders.docs, async doc => {
+      if (await stopIfCancelled(doc)) return;
       await this.db.runTransaction(async tx => {
         const plan = (await tx.get(doc.ref)).data() as Plan, next = nextOpenEntry(plan);
         if (plan.status !== 'active' || !plan.remindAt || plan.remindAt > Date.now() || next < 0) return;
@@ -742,10 +767,12 @@ export class Plans extends Communications {
     await this.role(uid, eventId, ['manager', 'refund', 'support']);
     const docs = (await this.db.collection('ticketingPlans').where('eventId', '==', eventId).get()).docs
       .filter(doc => doc.data().kind === 'installments' && !['provisioning', 'open', 'expired'].includes(doc.data().status));
-    const plans = docs.map(doc => { const plan = doc.data() as Plan; return { ...this.publicPlan(doc.id, plan), name: plan.name, email: plan.email, failures: plan.failures || 0, reviewReason: plan.reviewReason || '' }; })
+    const plans = docs.map(doc => { const plan = doc.data() as Plan; return { ...this.publicPlan(doc.id, plan), name: plan.name, email: plan.email, failures: plan.failures || 0, reviewReason: plan.reviewReason || '',
+      pausedAt: plan.pausedAt || null, pauseNote: plan.pauseNote || '', agreedAt: plan.consent?.agreedAt || null, termsVersion: plan.consent?.termsVersion || '' }; })
       .sort((a, b) => b.createdAt - a.createdAt);
     const live = plans.filter(p => planLiveStatuses.includes(p.status));
-    return { plans, summary: { active: live.length, pastDue: live.filter(p => p.status === 'past-due').length,
+    const event = (await this.event(eventId).get()).data();
+    return { plans, eventCancelled: event?.status === 'cancelled', summary: { active: live.length, pastDue: live.filter(p => p.status === 'past-due').length, paused: live.filter(p => p.paused).length,
       collected: plans.reduce((n, p) => n + p.paid, 0), scheduled: live.reduce((n, p) => n + p.outstanding, 0), tickets: live.reduce((n, p) => n + p.tickets.length, 0) } };
   }
   async staffCancelPlan(planId: string, rawNote: unknown, uid: string) {
@@ -765,11 +792,72 @@ export class Plans extends Communications {
     await this.db.runTransaction(async tx => {
       const ref = this.plan(planId), current = (await tx.get(ref)).data() as Plan;
       if (current.status !== 'past-due') fail('Only past-due plans can be given more time.', 409);
+      if (current.pausedAt) fail('Resume this plan before giving it more time.', 409);
       const graceEndsAt = Math.max(current.graceEndsAt || Date.now(), Date.now()) + days * day;
       tx.update(ref, { graceEndsAt, nextChargeAt: graceEndsAt - day });
       tx.create(this.event(current.eventId).collection('audit').doc(), { action: 'plan-grace-extended', planId, uid, days, at: Date.now() });
     });
     return this.publicPlan(planId, (await this.plan(planId).get()).data() as Plan);
+  }
+
+  /** Stops every automatic step (charges, reminders, the grace countdown) until staff resume the plan. */
+  async staffPausePlan(planId: string, rawNote: unknown, uid: string) {
+    const plan = (await this.plan(planId).get()).data() as Plan | undefined;
+    if (!plan) fail('Payment plan not found.', 404);
+    await this.role(uid, plan.eventId, ['refund', 'manager']);
+    await this.pausePlan(planId, text(rawNote, 'pause note', 500, true), uid);
+    return this.publicPlan(planId, (await this.plan(planId).get()).data() as Plan);
+  }
+  private async pausePlan(planId: string, note: string, uid: string, quiet = false) {
+    await this.db.runTransaction(async tx => {
+      const ref = this.plan(planId), current = (await tx.get(ref)).data() as Plan, now = Date.now();
+      if (quiet && (!planLiveStatuses.includes(current.status) || current.pausedAt)) return;
+      if (!planLiveStatuses.includes(current.status)) fail('Only active or past-due plans can be paused.', 409);
+      if (current.pausedAt) fail('This plan is already paused.', 409);
+      if ((current.chargeLeaseUntil || 0) > now) fail('A payment is being processed right now. Try again in a few minutes.', 409);
+      tx.update(ref, { pausedAt: now, pausedBy: uid, pauseNote: note, pausedGraceLeft: current.graceEndsAt ? Math.max(current.graceEndsAt - now, day) : null,
+        nextChargeAt: null, remindAt: null, graceEndsAt: null });
+      tx.create(this.event(current.eventId).collection('audit').doc(), { action: 'plan-paused', planId, uid, note, at: now });
+    });
+  }
+  /** Restarts a paused plan. Unpaid dates move later by the length of the pause, never past the final due date. */
+  async staffResumePlan(planId: string, uid: string) {
+    const plan = (await this.plan(planId).get()).data() as Plan | undefined;
+    if (!plan) fail('Payment plan not found.', 404);
+    await this.role(uid, plan.eventId, ['refund', 'manager']);
+    await this.db.runTransaction(async tx => {
+      const ref = this.plan(planId), current = (await tx.get(ref)).data() as Plan, now = Date.now();
+      if (!current.pausedAt) fail('This plan is not paused.', 409);
+      const event = (await tx.get(this.event(current.eventId))).data(), draft = (event?.liveDraft || event?.draft) as EventDraft | undefined;
+      const finalDue = draft?.paymentPlan ? planWindow(draft.paymentPlan, draft.startAt).finalDueAt : Date.parse(current.startAt) - 30 * day;
+      const shift = now - current.pausedAt;
+      const schedule = current.schedule.map(entry => entry.paid >= entry.amount ? entry : { ...entry, dueAt: Math.max(Math.min(entry.dueAt + shift, finalDue), entry.dueAt) });
+      const next = nextOpenEntry({ schedule }), nextDue = next >= 0 ? schedule[next].dueAt : null;
+      const late = current.status === 'past-due' && amountDueNow({ schedule }, now) > 0;
+      const update: Record<string, unknown> = { pausedAt: null, pausedBy: FieldValue.delete(), pauseNote: FieldValue.delete(), pausedGraceLeft: null, schedule };
+      if (late) Object.assign(update, { graceEndsAt: now + (current.pausedGraceLeft || planGraceDays * day), nextChargeAt: now });
+      else Object.assign(update, { status: 'active', failedAt: null, graceEndsAt: null, failures: 0, lastFailure: '', nextChargeAt: nextDue,
+        remindAt: nextDue === null ? null : Math.max(now, nextDue - planReminderDays * day) });
+      tx.update(ref, update);
+      tx.create(this.event(current.eventId).collection('audit').doc(), { action: 'plan-resumed', planId, uid, pausedFor: shift, at: now });
+    });
+    return this.publicPlan(planId, (await this.plan(planId).get()).data() as Plan);
+  }
+
+  /** An event cancelled by staff stops every plan and refunds everything paid, including the plan fee. */
+  async refundPlansForCancelledEvent(eventId: string, uid: string) {
+    await this.role(uid, eventId, ['refund']);
+    if ((await this.event(eventId).get()).data()?.status !== 'cancelled') fail('Mark the event cancelled before refunding every plan.', 409);
+    const docs = (await this.db.collection('ticketingPlans').where('eventId', '==', eventId).get()).docs;
+    let refunded = 0;
+    for (const doc of docs) {
+      const plan = doc.data() as Plan;
+      if (planOpenStatuses.includes(plan.status)) { await this.closePlanCheckout(doc.id).catch(() => null); continue; }
+      if (!planLiveStatuses.includes(plan.status)) continue;
+      await this.refundPlan(doc.id, 'Event cancelled', uid);
+      refunded++;
+    }
+    return { refunded };
   }
 
   // ---------- Email ----------
