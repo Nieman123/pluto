@@ -17,6 +17,7 @@ import 'src/festival/festival_schedule.dart';
 import 'src/festival/festival_schedule_grid.dart';
 import 'src/festival/festival_session.dart';
 import 'src/festival/festival_vendors.dart';
+import 'src/festival/festival_view_prefs.dart';
 import 'src/festival/replay_stream.dart';
 import 'src/html_open_link.dart';
 import 'src/native_environment.dart';
@@ -1508,8 +1509,9 @@ class _ScheduleViewState extends State<_ScheduleView> {
   String? _stageId;
   bool _mineOnly = false;
 
-  /// Grid: stages across, time down. List: one row per set.
-  bool _grid = false;
+  /// Grid: stages across, time down. List: one row per set. Opens in the
+  /// view last used on this device.
+  bool _grid = festivalScheduleGridPreferred();
 
   @override
   Widget build(BuildContext context) {
@@ -1596,8 +1598,10 @@ class _ScheduleViewState extends State<_ScheduleView> {
                 ),
               ],
               selected: <bool>{_grid},
-              onSelectionChanged: (Set<bool> value) =>
-                  setState(() => _grid = value.first),
+              onSelectionChanged: (Set<bool> value) {
+                setState(() => _grid = value.first);
+                rememberFestivalScheduleGrid(value.first);
+              },
             ),
             FilterChip(
               avatar: Icon(
@@ -2212,6 +2216,8 @@ class _InfoViewState extends State<_InfoView> {
                       tilePadding: const EdgeInsets.symmetric(horizontal: 18),
                       childrenPadding: const EdgeInsets.fromLTRB(18, 0, 18, 16),
                       expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                      // Short bodies (a few bullets) otherwise sit centered.
+                      expandedAlignment: Alignment.centerLeft,
                       title: Wrap(
                         spacing: 8,
                         runSpacing: 4,
