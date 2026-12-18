@@ -120,3 +120,11 @@ test('push tokens: people save their own device token, never read or take others
   await assertSucceeds(setDoc(doc(other, `pushTokens/${key}`), row(visitor)));
   await assertSucceeds(deleteDoc(doc(other, `pushTokens/${key}`)));
 });
+
+test('admin connector data is server-only, even for Pluto admins', async () => {
+  const adminDb = env.authenticatedContext(admin).firestore();
+  for (const path of ['mcpAdmins', 'mcpTokens', 'mcpGrants', 'mcpOAuthClients', 'mcpAuthRequests', 'mcpAuthCodes', 'mcpChanges', 'mcpAuditLog', 'mcpRateLimits']) {
+    await assertFails(getDoc(doc(adminDb, `${path}/x`)), `${path} read`);
+    await assertFails(setDoc(doc(adminDb, `${path}/${admin}`), { enabled: true }), `${path} write`);
+  }
+});

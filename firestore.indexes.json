@@ -38,6 +38,12 @@
     { "collectionGroup": "ticketingScannerSessions", "fieldPath": "deleteAfter", "ttl": true, "indexes": [] },
     { "collectionGroup": "ticketingRecoveryRequests", "fieldPath": "deleteAfter", "ttl": true, "indexes": [] },
     { "collectionGroup": "ticketingWebhookInbox", "fieldPath": "deleteAfter", "ttl": true, "indexes": [] },
-    { "collectionGroup": "ticketingEmailDelivery", "fieldPath": "deleteAfter", "ttl": true, "indexes": [] }
+    { "collectionGroup": "ticketingEmailDelivery", "fieldPath": "deleteAfter", "ttl": true, "indexes": [] },
+    { "collectionGroup": "mcpRateLimits", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
+    { "collectionGroup": "mcpTokens", "fieldPath": "deleteAfter", "ttl": true, "indexes": [] },
+    { "collectionGroup": "mcpAuthRequests", "fieldPath": "deleteAfter", "ttl": true, "indexes": [] },
+    { "collectionGroup": "mcpAuthCodes", "fieldPath": "deleteAfter", "ttl": true, "indexes": [] },
+    { "collectionGroup": "mcpChanges", "fieldPath": "deleteAfter", "ttl": true, "indexes": [] },
+    { "collectionGroup": "mcpAuditLog", "fieldPath": "deleteAfter", "ttl": true, "indexes": [] }
   ]
 }

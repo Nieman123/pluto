@@ -17,6 +17,7 @@ import { iosLinkAssociation } from './ios-links';
 export { accountDeletionWorker, accountDeletionMaintenance } from './account-deletion-workers';
 export { festivalTicketAccessWorker, festivalOrderAccessWorker, festivalAccessBackfillWorker } from './festival-access';
 export { festivalUpdatePushWorker, festivalSetReminderWorker, festivalSetChangePushWorker } from './festival-push';
+export { adminMcp } from './admin-mcp';
 import { legalRouter } from './legal-pages';
 export { ticketingFinancialWorker, ticketingFinancialBackfillWorker, ticketingMaintenance, ticketingCheckoutExpiry, ticketingWebhookWorker, ticketingEmailWorker, ticketingCampaignWorker, ticketingRecoveryRequestWorker, ticketingCommunicationMaintenance, ticketingEmailMaintenance, ticketingHealthMaintenance } from './ticketing/workers';
 import { normalizeRental, groupRentals, rentalContactEmail, type PublicRental } from './rentals-data';

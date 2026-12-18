@@ -63,6 +63,10 @@ test("Hosting exposes public SSR routes and Flutter deep links", () => {
     assert.equal(rewrite.function.functionId, "publicSite");
     assert.equal(rewrite.function.region, "us-central1");
   }
+  // The admin connector (OAuth discovery, sign-in and the MCP endpoint) runs in its own function.
+  for (const route of ["/mcp", "/mcp/**", "/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/**"]) {
+    assert.deepEqual(rewrites.find((entry) => entry.source === route)?.function, { functionId: "adminMcp", region: "us-central1" }, route);
+  }
 });
 
 test("legacy routes redirect beneath /app", () => {

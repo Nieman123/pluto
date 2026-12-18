@@ -166,9 +166,37 @@ export async function sendSetReminders(db: Firestore, now = Date.now(), send: Pu
   return total;
 }
 
+/**
+ * Posts updates that were written ahead of time (scheduledFor, set by the
+ * admin connector) once their time comes. Publishing triggers the normal
+ * update push worker, so a scheduled post pushes exactly like a manual one.
+ */
+export async function publishScheduledUpdates(db: Firestore, now = Date.now()) {
+  let published = 0;
+  const festivals = await db.collection('festivals').where('status', 'in', ['draft', 'live']).get();
+  for (const festivalDoc of festivals.docs) {
+    const due = await festivalDoc.ref.collection('updates').where('scheduledFor', '<=', Timestamp.fromMillis(now)).get();
+    for (const updateDoc of due.docs) {
+      const posted = await db.runTransaction(async tx => {
+        const fresh = (await tx.get(updateDoc.ref)).data();
+        const at = millis(fresh?.scheduledFor);
+        if (!fresh || at === null || at > now) return false;
+        tx.update(updateDoc.ref, fresh.isPublished === true ? { scheduledFor: null } : {
+          isPublished: true, publishedAt: Timestamp.fromMillis(now), scheduledFor: null, postedFromSchedule: Timestamp.fromMillis(at),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        return fresh.isPublished !== true;
+      });
+      if (posted) { published++; logger.info('festival-scheduled-update-posted', { festivalId: festivalDoc.id, updateId: updateDoc.id }); }
+    }
+  }
+  return published;
+}
+
 export const festivalSetReminderWorker = onSchedule(
   { ...workerPolicy().serial, schedule: 'every 5 minutes', timeoutSeconds: 120, maxInstances: 1 },
   async () => {
+    await publishScheduledUpdates(getFirestore());
     const sent = await sendSetReminders(getFirestore());
     if (sent > 0) logger.info('festival-set-reminders', { sent });
   },
