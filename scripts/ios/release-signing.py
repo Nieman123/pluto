@@ -77,6 +77,8 @@ def validate_profile(profile, selected, certificate=None, now=None):
     app_attest = ent.get('com.apple.developer.devicecheck.appattest-environment')
     if app_attest != 'production' and 'production' not in (app_attest if isinstance(app_attest, list) else []):
         raise ValueError('Enable App Attest on the App ID before generating the profile (Firebase App Check).')
+    if ent.get('aps-environment') != 'production':
+        raise ValueError('Enable Push Notifications on the App ID before generating the profile.')
     groups = ent.get('keychain-access-groups', [])
     if identifier not in groups and f"{selected['prefix']}.*" not in groups:
         raise ValueError('Profile does not permit the app ticket Keychain group.')
@@ -203,6 +205,8 @@ def validate_archive(info, entitlements, selected, firebase):
         raise ValueError('Archive must retain Apple sign-in, native links and ticket Keychain access.')
     if entitlements.get('com.apple.developer.devicecheck.appattest-environment') != 'production':
         raise ValueError('Archive must use the production App Attest environment for Firebase App Check.')
+    if entitlements.get('aps-environment') != 'production':
+        raise ValueError('Archive must use the production push (APNs) environment.')
     expected = plistlib.loads((ROOT / f"ios/Firebase/{selected['environment']}/GoogleService-Info.plist").read_bytes())
     if firebase != expected:
         raise ValueError('Archive Firebase configuration does not match this environment.')

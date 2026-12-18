@@ -130,7 +130,7 @@ To regenerate launch image densities after changing the logo, run
 - Native push delivery, APNs credentials and Apple Wallet remain separate
   features. The current app does not promise those features in its store listing.
   Apple/Firebase setup for push and profile rotation is in
-  `docs/ios-push-and-profiles.md`; the app code still disables push on iOS.
+  `docs/ios-push-and-profiles.md`.
 
 ## Primary references
 

@@ -15,22 +15,17 @@ need a Mac for any of this.
 | production | `production` | `events.pluto.app` | `pluto-9b6ca` |
 | staging | `staging` | `events.pluto.app.staging` | `pluto-staging-92eb7` |
 
-## Important: the app code is not wired for iOS push yet
+## What the app expects
 
-The Apple and Firebase steps below are safe to do now, but iOS devices will not
-receive pushes until a separate code change lands:
-
-- `lib/push_notifications.dart` deliberately returns "unsupported" on iOS
-  (`_iosNotificationsDisabled`).
-- `ios/Runner/Runner.entitlements` has no `aps-environment` entitlement, and
-  `ios/Runner/Info.plist` has no `remote-notification` background mode.
-- `scripts/ios/release-signing.py` does not yet check the profile or archive
-  for push.
-
-Once the profiles below include Push Notifications, that code change can add
-the entitlement, remove the iOS guard and extend the signing checks. Until
-then, a profile with push enabled still signs today's app normally (a profile
-may grant more than the app uses).
+- `ios/Runner/Runner.entitlements` sets `aps-environment` to `production`, and
+  `ios/Runner/Info.plist` enables the `remote-notification` background mode.
+- `scripts/ios/release-signing.py` refuses a provisioning profile or signed
+  archive without the production push entitlement, so a profile generated
+  before step 1 fails the TestFlight workflow early with "Enable Push
+  Notifications on the App ID before generating the profile."
+- `lib/push_notifications.dart` waits for Apple's APNs token before asking
+  Firebase for the device token. Without the APNs key in Firebase (step 3) the
+  app still registers, but sends to iPhones fail on the server side.
 
 ## 1. Enable Push Notifications on both App IDs
 
