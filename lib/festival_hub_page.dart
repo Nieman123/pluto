@@ -1036,6 +1036,21 @@ class _FestivalHubState extends State<_FestivalHub> {
     );
   }
 
+  /// Builds with the viewer's starred set ids, live; empty when signed out
+  /// (starring then asks them to sign up).
+  Widget _favoriteAware(Widget Function(Set<String> starred) builder) {
+    final Stream<Set<String>>? favorites = _favorites;
+    if (favorites == null) return builder(const <String>{});
+    return StreamBuilder<Set<String>>(
+      stream: favorites,
+      initialData: favorites is ReplayStream<Set<String>>
+          ? favorites.latest
+          : null,
+      builder: (BuildContext context, AsyncSnapshot<Set<String>> fav) =>
+          builder(fav.data ?? const <String>{}),
+    );
+  }
+
   void _showArtist(BuildContext context, FestivalArtist artist) {
     showModalBottomSheet<void>(
       context: context,
@@ -1112,14 +1127,25 @@ class _FestivalHubState extends State<_FestivalHub> {
                               color: PlutoColors.lilac,
                             ),
                             const SizedBox(height: 6),
-                            for (final FestivalSet set in theirs)
-                              _SetRow(
-                                set: set,
-                                artists: <FestivalArtist>[artist],
-                                stages: stages,
-                                accent: _accent,
-                                showDay: true,
+                            _favoriteAware(
+                              (Set<String> starred) => Column(
+                                children: <Widget>[
+                                  for (final FestivalSet set in theirs)
+                                    _SetRow(
+                                      set: set,
+                                      artists: <FestivalArtist>[artist],
+                                      stages: stages,
+                                      accent: _accent,
+                                      showDay: true,
+                                      isLive: isSetLive(set, _now),
+                                      isOver: isSetOver(set, _now),
+                                      isFavorite: starred.contains(set.id),
+                                      onToggleFavorite: () =>
+                                          _toggleFavorite(set.id, starred),
+                                    ),
+                                ],
                               ),
+                            ),
                           ],
                         ),
                       ),
@@ -1599,20 +1625,6 @@ class _ScheduleViewState extends State<_ScheduleView> {
                 ),
           ],
         ),
-        if (_mineOnly &&
-            widget.onAddToCalendar != null &&
-            widget.favorites.isNotEmpty)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: TextButton.icon(
-                onPressed: () => widget.onAddToCalendar!(widget.favorites),
-                icon: const Icon(Icons.event_available, size: 20),
-                label: const Text('Add my schedule to my calendar'),
-              ),
-            ),
-          ),
         const SizedBox(height: 14),
         if (clashes.isNotEmpty)
           Padding(
@@ -1662,6 +1674,20 @@ class _ScheduleViewState extends State<_ScheduleView> {
                     key: ValueKey<String>('list-${selected.day}'),
                     child: _buildList(visible),
                   ),
+          ),
+        if (_mineOnly &&
+            widget.onAddToCalendar != null &&
+            widget.favorites.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: TextButton.icon(
+                onPressed: () => widget.onAddToCalendar!(widget.favorites),
+                icon: const Icon(Icons.event_available, size: 20),
+                label: const Text('Add my schedule to my calendar'),
+              ),
+            ),
           ),
       ],
     );
