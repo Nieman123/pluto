@@ -335,21 +335,6 @@ class _FestivalMapViewState extends State<FestivalMapView> {
                   ),
           ),
         ),
-        if (festival.directionsUrl.isNotEmpty) ...<Widget>[
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: () => launchUrl(
-              Uri.parse(festival.directionsUrl),
-              mode: LaunchMode.externalApplication,
-            ),
-            icon: const Icon(Icons.directions),
-            label: Text(
-              festival.locationLabel.isEmpty
-                  ? 'Directions to the venue'
-                  : 'Directions to ${festival.locationLabel}',
-            ),
-          ),
-        ],
         const SizedBox(height: 18),
         // The same pins as a list: easier with a screen reader, and a quick
         // way to find "where is water" without hunting on the map.
@@ -389,6 +374,21 @@ class _FestivalMapViewState extends State<FestivalMapView> {
                 ),
               ),
           ],
+        if (festival.directionsUrl.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 16),
+          OutlinedButton.icon(
+            onPressed: () => launchUrl(
+              Uri.parse(festival.directionsUrl),
+              mode: LaunchMode.externalApplication,
+            ),
+            icon: const Icon(Icons.directions),
+            label: Text(
+              festival.locationLabel.isEmpty
+                  ? 'Directions to the venue'
+                  : 'Directions to ${festival.locationLabel}',
+            ),
+          ),
+        ],
       ],
     );
   }

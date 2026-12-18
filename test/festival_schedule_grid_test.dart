@@ -113,4 +113,41 @@ void main() {
     await tester.pumpAndSettle();
     expect(overlay, isTrue);
   });
+
+  testWidgets('a short set keeps whole lines of its title', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final DateTime nine = DateTime(2027, 9, 17, 21);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: FestivalScheduleGrid(
+              sets: <FestivalSet>[
+                _set('Fire flow by Pyro Possum', 'grove', nine, 30),
+                _set('Main', 'main', nine, 90),
+              ],
+              stages: _stages,
+              titleOf: (FestivalSet s) => s.title,
+              accent: Colors.purple,
+              now: DateTime(2027, 9, 2),
+              favorites: const <String>{},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final Text title = tester.widget<Text>(
+      find.text('Fire flow by Pyro Possum'),
+    );
+    // Two whole title lines, no half-cut time line under them.
+    expect(title.maxLines, 2);
+    expect(find.text('9 PM – 9:30 PM'), findsNothing);
+    expect(find.text('9 PM – 10:30 PM'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
