@@ -78,6 +78,10 @@
 	<string>Show where you are on the festival site map. Your location stays on your device.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Choose a photo for your Pluto profile.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>FirebaseMessagingAutoInitEnabled</key>
 	<false/>
 	<key>FIREBASE_ANALYTICS_COLLECTION_ENABLED</key>

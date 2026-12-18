@@ -15,12 +15,8 @@ const bool _previewNotificationsDisabled =
     (kIsWeb && String.fromEnvironment('PLUTO_ENVIRONMENT') == 'staging') ||
         String.fromEnvironment('FIREBASE_EMULATOR_HOST') != '';
 
-// APNs setup and device token registration are a separate iOS release gate.
-bool get _iosNotificationsDisabled =>
-    !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
-
 Future<Map<String, bool>> initializePushNotifications() async {
-  if (_previewNotificationsDisabled || _iosNotificationsDisabled)
+  if (_previewNotificationsDisabled)
     return _statusMap(supported: false);
   final FirebaseMessaging messaging = FirebaseMessaging.instance;
   final bool supported = await messaging.isSupported();
@@ -35,7 +31,7 @@ Future<Map<String, bool>> initializePushNotifications() async {
 }
 
 Future<Map<String, bool>> requestPushNotificationPermission() async {
-  if (_previewNotificationsDisabled || _iosNotificationsDisabled)
+  if (_previewNotificationsDisabled)
     return _statusMap(supported: false);
   final FirebaseMessaging messaging = FirebaseMessaging.instance;
   final bool supported = await messaging.isSupported();
@@ -67,12 +63,28 @@ Future<void> _refreshMessagingTokenIfAllowed(
     return;
   }
 
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+    // On iOS, FCM needs Apple's APNs device token first. It can arrive a
+    // moment after permission is granted; if it never does (simulator, no
+    // network), try again on the next launch.
+    if (!await _waitForApnsToken()) return;
+  }
   final String? token = await FirebaseMessaging.instance.getToken(
     vapidKey: kIsWeb ? _webVapidKey : null,
   );
   _token = token;
   _startTokenSync();
   await _saveToken();
+}
+
+Future<bool> _waitForApnsToken() async {
+  for (int attempt = 0; attempt < 10; attempt++) {
+    try {
+      if (await FirebaseMessaging.instance.getAPNSToken() != null) return true;
+    } catch (_) {}
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+  }
+  return false;
 }
 
 String? _token;

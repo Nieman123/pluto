@@ -33,7 +33,8 @@ def profile(value):
                              'get-task-allow': False, 'beta-reports-active': True,
                              'com.apple.developer.applesignin': ['Default'], 'com.apple.developer.associated-domains': ['*'],
                              'keychain-access-groups': [value['prefix'] + '.*'],
-                             'com.apple.developer.devicecheck.appattest-environment': 'production'}}
+                             'com.apple.developer.devicecheck.appattest-environment': 'production',
+                             'aps-environment': 'production'}}
 
 
 def archive(value):
@@ -292,7 +293,8 @@ class ReleaseSigningTests(unittest.TestCase):
         value = selected()
         for key, bad in [('application-identifier', 'W9Z7U26894.*'), ('get-task-allow', True), ('beta-reports-active', False),
                          ('com.apple.developer.applesignin', []), ('com.apple.developer.associated-domains', []), ('keychain-access-groups', ['OTHER.*']),
-                         ('com.apple.developer.devicecheck.appattest-environment', 'development')]:
+                         ('com.apple.developer.devicecheck.appattest-environment', 'development'),
+                         ('aps-environment', 'development'), ('aps-environment', None)]:
             current = profile(value)
             current['Entitlements'][key] = bad
             with self.assertRaises(ValueError): signing.validate_profile(current, value)
@@ -308,7 +310,8 @@ class ReleaseSigningTests(unittest.TestCase):
         with self.assertRaises(ValueError): signing.validate_archive(info, ent, value, {**firebase, 'PROJECT_ID': 'wrong'})
         for change in [{'application-identifier': 'OTHER.events.pluto.app'}, {'get-task-allow': True},
                        {'com.apple.developer.associated-domains': []}, {'com.apple.developer.applesignin': []}, {'keychain-access-groups': []},
-                       {'com.apple.developer.devicecheck.appattest-environment': 'development'}]:
+                       {'com.apple.developer.devicecheck.appattest-environment': 'development'},
+                       {'aps-environment': 'development'}, {'aps-environment': None}]:
             with self.assertRaises(ValueError): signing.validate_archive(info, {**ent, **change}, value, firebase)
 
     def test_attempt_mismatch_is_rejected_before_signing_credentials_are_read(self):
