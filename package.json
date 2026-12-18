@@ -52,7 +52,8 @@
     "test:waiver:rules": "node --test test/waiver-rules.test.mjs",
     "test:waiver:browser": "node scripts/waiver/browser-test.cjs",
     "preview:waiver": "node scripts/waiver/preview.mjs",
-    "test:festival:rules": "node --test test/festival-rules.test.mjs"
+    "test:festival:rules": "node --test test/festival-rules.test.mjs",
+    "test:admin-mcp": "node --test functions/test/admin-mcp-integration.cjs"
   },
   "dependencies": {
     "@zxing/browser": "0.1.5",
