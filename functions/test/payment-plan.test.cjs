@@ -21,7 +21,10 @@ test('installments split evenly with leftover cents first and quotes add up', ()
   assert.ok(quote.installments.at(-1).dueAt <= Date.parse(startAt) - 30 * day, 'final payment is due 30 days before the event by default');
   const credited = planQuote({ settings, startAt, total: 30000, ticketCount: 2, credit: 45000, cadence: null, now });
   assert.equal(credited.creditApplied, 30000); assert.equal(credited.dueToday, 0);
-  assert.throws(() => planQuote({ settings, startAt, total: 4000, ticketCount: 1, credit: 0, cadence: 'monthly', now }), /pay in full/);
+  assert.equal(settings.minimumTotal, 10000);
+  assert.throws(() => planQuote({ settings, startAt, total: 9999, ticketCount: 1, credit: 0, cadence: 'monthly', now }), /orders of \$100 or more/);
+  assert.ok(planQuote({ settings, startAt, total: 10000, ticketCount: 1, credit: 0, cadence: 'monthly', now }).installments.length > 0, 'the minimum itself qualifies');
+  assert.throws(() => planQuote({ settings: { ...settings, minimumTotal: 0 }, startAt, total: 4000, ticketCount: 1, credit: 0, cadence: 'monthly', now }), /pay in full/);
   assert.throws(() => planQuote({ settings, startAt, total: 30000, ticketCount: 5, credit: 0, cadence: 'monthly', now }), /limited to 4/);
   assert.throws(() => planQuote({ settings: { ...settings, enabled: false }, startAt, total: 30000, ticketCount: 1, credit: 0, cadence: 'monthly', now }), /not offered/);
 });
@@ -42,4 +45,21 @@ test('credit spends the soonest-expiring balance first and ignores expired credi
   const rows = [{ id: 'b', remaining: 3000, held: 0, expiresAt: 20 }, { id: 'a', remaining: 2000, held: 500, expiresAt: 10 }, { id: 'old', remaining: 9000, held: 0, expiresAt: 1 }];
   assert.equal(availableCredit(rows, 5), 4500);
   assert.deepEqual(allocateCredit(rows, 4000, 5), [{ creditId: 'a', amount: 1500 }, { creditId: 'b', amount: 2500 }]);
+});
+
+test('credit reminders, card expiry and plan push copy', () => {
+  const { creditRemindAt, cardExpiresAt } = require('../lib/ticketing/plans');
+  const { planPushMessage } = require('../lib/ticketing/plan-push');
+  const now = Date.UTC(2027, 0, 1), expires = now + 100 * day;
+  assert.equal(creditRemindAt(expires, now), expires - 30 * day);
+  assert.equal(creditRemindAt(expires, expires - 20 * day), expires - 7 * day);
+  assert.equal(creditRemindAt(expires, expires - 3 * day), null);
+  assert.equal(new Date(cardExpiresAt({ expMonth: 2, expYear: 2027 })).toISOString(), '2027-02-28T23:59:59.999Z', 'cards work through the end of their expiry month');
+  assert.equal(cardExpiresAt(null), null);
+  for (const kind of ['plan-reminder', 'plan-failed', 'plan-final-notice', 'plan-cancelled', 'plan-card-expiring', 'refund-plan', 'credit-expiring', 'plan-paid-off']) {
+    const message = planPushMessage(kind, { eventTitle: 'Manafest', amount: 5000 });
+    assert.ok(message && message.title && message.body && message.route === '/tickets', kind);
+  }
+  assert.match(planPushMessage('credit-expiring', { eventTitle: '', amount: 5000 }).body, /\$50\.00/);
+  assert.equal(planPushMessage('plan-started', { eventTitle: 'Manafest' }), null, 'sign-up confirmations are email only');
 });

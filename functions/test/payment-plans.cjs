@@ -261,3 +261,80 @@ test('plans store proof of agreement, pause and resume, and stop charging when t
     assert.equal(plan.status, 'refunded');
   } finally { await cleanupPlans(h, actor.uid); await h.cleanup(); }
 });
+
+test('card expiry warnings, credit reminders, dispute evidence, credit admin, plan push alerts and plan revenue', async () => {
+  const h = harness(), stripe = stripeExtras(h), actor = buyer(h);
+  const { pushForEmailJob } = require('../lib/ticketing/plan-push');
+  const { getAuth } = require('firebase-admin/auth');
+  const disputes = new Map(), pushed = [];
+  h.fake.disputes = {
+    retrieve: async id => disputes.get(id),
+    update: async (id, params) => { const d = disputes.get(id); if (params.evidence) d.evidence = params.evidence; if (params.submit) d.evidence_details.submission_count = 1; d.submitted = params.submit; return d; },
+  };
+  const send = async (tokens, message) => { pushed.push({ tokens, message }); return { sent: tokens.length, invalid: [] }; };
+  try {
+    await getAuth().createUser({ uid: actor.uid, email: actor.email, emailVerified: true, displayName: 'Plan Buyer' }).catch(() => null);
+    const eid = await planEvent(h);
+    const started = await h.service.planCheckout({ eventId: eid, accessKey: h.newKey(), name: 'Plan Buyer', cadence: 'monthly', agreed: true, items: [{ offerId: 'weekend', quantity: 2 }] }, actor, { ip: '203.0.113.9', userAgent: 'TestBrowser/1.0' });
+    // The card expires next month, before the last payment.
+    const soon = new Date(Date.now() + 40 * day);
+    await payDeposit(h, started.planId, { brand: 'visa', last4: '4242', exp_month: soon.getUTCMonth() + 1, exp_year: soon.getUTCFullYear() });
+    let plan = (await h.service.plan(started.planId).get()).data();
+    assert.equal(plan.card.expMonth, soon.getUTCMonth() + 1); assert.ok(plan.cardCheckAt > Date.now());
+    await h.service.plan(started.planId).update({ cardCheckAt: Date.now() - 1000 });
+    await h.service.planMaintenance();
+    plan = (await h.service.plan(started.planId).get()).data();
+    assert.equal(plan.cardCheckAt, null); assert.equal(plan.cardWarnedFor, 'pm_card');
+    const jobs = async type => (await h.db.collection('ticketingEmailJobs').where('planId', '==', started.planId).where('type', '==', type).get()).docs.map(d => d.data());
+    const [cardJob] = await jobs('plan-card-expiring');
+    assert.ok(cardJob, 'card expiry email queued');
+
+    // Push alerts reach every device on the account, iOS and Android alike.
+    await h.db.collection('pushTokens').doc(`${h.prefix}_ios`).set({ uid: actor.uid, token: `${h.prefix}-ios-token`, platform: 'ios' });
+    await h.db.collection('pushTokens').doc(`${h.prefix}_android`).set({ uid: actor.uid, token: `${h.prefix}-android-token`, platform: 'android' });
+    assert.equal(await pushForEmailJob(h.db, cardJob, send), 2);
+    assert.deepEqual(pushed[0].tokens.sort(), [`${h.prefix}-android-token`, `${h.prefix}-ios-token`]);
+    assert.equal(pushed[0].message.route, '/tickets');
+    assert.equal(await pushForEmailJob(h.db, { type: 'plan-started', planId: started.planId }, send), 0, 'no push for sign-up confirmations');
+
+    // Plan money shows up in the event's performance numbers.
+    const performance = await h.service.staffPerformance(eid, h.staff);
+    assert.equal(performance.plans.open, 1); assert.equal(performance.plans.collected, 5000); assert.equal(performance.plans.fees, 1000); assert.equal(performance.plans.scheduled, 15000);
+
+    // A dispute gets evidence staged at once and submitted two days before the deadline.
+    const dispute = { id: `dp_${h.prefix}`, status: 'needs_response', payment_intent: plan.payments[0].id, evidence_details: { due_by: Math.floor((Date.now() + 10 * day) / 1000), submission_count: 0 } };
+    disputes.set(dispute.id, dispute);
+    await h.service.planDispute(started.planId, dispute);
+    assert.match(dispute.evidence.uncategorized_text, /ticked the box/); assert.equal(dispute.evidence.customer_purchase_ip, '203.0.113.9');
+    assert.equal(dispute.submitted, false);
+    plan = (await h.service.plan(started.planId).get()).data();
+    assert.ok(Math.abs(plan.disputeSubmitAt - (Date.now() + 8 * day)) < 60000);
+    await h.service.plan(started.planId).update({ disputeSubmitAt: Date.now() - 1000 });
+    await h.service.planMaintenance();
+    assert.equal(dispute.submitted, true);
+    assert.equal((await h.service.plan(started.planId).get()).data().disputeSubmitAt, null);
+
+    // Admin credit tools, then the 30- and 7-day expiry reminders.
+    await assert.rejects(h.service.staffCredits(actor.email, actor.uid), /Administrator/);
+    const issued = await h.service.staffIssueCredit({ email: actor.email, amount: 2500, months: 1, note: 'Sorry about the rain', requestKey: h.newKey() }, h.staff);
+    assert.equal(issued.available, 2500);
+    const creditId = issued.credits[0].id;
+    let credit = (await h.db.collection('ticketingCredits').doc(creditId).get()).data();
+    assert.equal(credit.issuedBy, h.staff); assert.ok(credit.remindAt < credit.expiresAt);
+    const extended = await h.service.staffExtendCredit(creditId, 30, h.staff);
+    assert.ok(extended.credits[0].expiresAt - credit.expiresAt >= 30 * day - 1000);
+    await h.db.collection('ticketingCredits').doc(creditId).update({ remindAt: Date.now() - 1000, expiresAt: Date.now() + 25 * day });
+    await h.service.planMaintenance();
+    credit = (await h.db.collection('ticketingCredits').doc(creditId).get()).data();
+    assert.ok(Math.abs(credit.remindAt - (credit.expiresAt - 7 * day)) < 1000, 'next reminder 7 days out');
+    const creditJobs = (await h.db.collection('ticketingEmailJobs').where('creditId', '==', creditId).get()).docs.map(d => d.data());
+    assert.equal(creditJobs.length, 1); assert.equal(creditJobs[0].type, 'credit-expiring');
+    assert.equal(await pushForEmailJob(h.db, creditJobs[0], send), 2);
+    assert.match(pushed.at(-1).message.body, /\$25\.00/);
+    for (const doc of (await h.db.collection('ticketingCreditAudit').where('ownerUid', '==', actor.uid).get()).docs) await doc.ref.delete();
+  } finally {
+    for (const doc of (await h.db.collection('pushTokens').where('uid', '==', actor.uid).get()).docs) await doc.ref.delete();
+    await getAuth().deleteUser(actor.uid).catch(() => null);
+    await cleanupPlans(h, actor.uid); await h.cleanup();
+  }
+});

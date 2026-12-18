@@ -59,3 +59,31 @@ export async function adminPlans(root, eventId) {
   root.querySelector('.plan-refresh').onclick = event => action(event.currentTarget, () => adminPlans(root, eventId));
   draw();
 }
+
+/** Global admin: look up a buyer's ticket credit, issue goodwill credit and extend expiry dates. */
+export function adminCredits(root, lookupEmail = '') {
+  root.innerHTML = `<h2>Ticket credit</h2><p>Credit lives on a buyer's Pluto account, is applied automatically at checkout and is separate from Pluto Points. Look someone up by the email they sign in with.</p>
+  <form class="ticket-toolbar credit-lookup"><label>Account email<input type="email" name="email" required value="${esc(lookupEmail)}"></label><button class="button button-quiet" type="submit">Look up credit</button></form><div class="credit-result"></div>`;
+  const result = root.querySelector('.credit-result');
+  const show = data => {
+    const date = ms => new Date(ms).toLocaleDateString();
+    result.innerHTML = `<p role="status"><strong>${esc(data.name || data.email)}</strong> · ${esc(money(data.available))} available</p>
+    ${data.credits.length ? data.credits.map(c => `<article class="guest-row"><div><strong>${esc(money(c.remaining))} of ${esc(money(c.amount))} left</strong><p>${esc(c.source)}${c.note ? ` · ${esc(c.note)}` : ''}</p><p>${c.expired ? 'Expired' : 'Expires'} ${esc(date(c.expiresAt))}${c.held ? ` · ${esc(money(c.held))} held in a checkout` : ''} · issued ${esc(date(c.createdAt))}</p></div><div class="ticket-toolbar">${c.remaining > 0 ? `<button class="button button-quiet" type="button" data-credit-extend="${esc(c.id)}">Extend expiry</button>` : ''}</div></article>`).join('') : '<p>No ticket credit on this account yet.</p>'}
+    <details class="credit-issue"><summary>Issue goodwill credit</summary><form class="form-grid"><label>Amount (USD)<input name="amount" type="number" min="1" max="5000" step="0.01" required></label><label>Expires after (months)<input name="months" type="number" min="1" max="24" value="12" required></label><label>Reason (kept in the audit log)<input name="note" maxlength="500" required></label><p class="rsvp-error" role="alert"></p><button class="button button-primary" type="submit">Issue credit</button></form></details>`;
+    const issue = result.querySelector('.credit-issue form'), requestKey = crypto.randomUUID();
+    issue.onsubmit = event => { event.preventDefault(); action(event.submitter, async () => {
+      const form = new FormData(issue);
+      try { show(await api('staff/credits/issue', { email: data.email, amount: Math.round(Number(form.get('amount')) * 100), months: Number(form.get('months')), note: form.get('note'), requestKey })); message('Credit issued.'); }
+      catch (error) { issue.querySelector('.rsvp-error').textContent = error.message; }
+    }); };
+    result.querySelectorAll('[data-credit-extend]').forEach(button => button.onclick = () => {
+      const content = dialog(`<h2>Extend ticket credit</h2><p>Adds days to this credit's expiry date. The buyer's reminder emails move with it.</p><form><label>Extra days<input name="days" type="number" min="1" max="365" value="90" required></label><p class="rsvp-error" role="alert"></p><button class="button button-primary" type="submit">Extend</button></form>`);
+      content.querySelector('form').onsubmit = event => { event.preventDefault(); action(event.submitter, async () => {
+        try { show(await api('staff/credits/extend', { creditId: button.dataset.creditExtend, days: Number(new FormData(event.target).get('days')) })); }
+        catch (error) { content.querySelector('.rsvp-error').textContent = error.message; return; }
+        document.querySelector('#ticketing-dialog').close(); message('Credit extended.');
+      }); };
+    });
+  };
+  root.querySelector('.credit-lookup').onsubmit = event => { event.preventDefault(); action(event.submitter, async () => show(await api('staff/credits', { email: new FormData(event.target).get('email') }))); };
+}

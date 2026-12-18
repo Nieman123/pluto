@@ -168,7 +168,7 @@ export function publicEvent(eventId: string, draft: EventDraft, status: string, 
   const { pools, promos, tax, address, postalCode, venueName, directions, paymentPlan, ...content } = draft;
   return { ...content, id: eventId, status, revision,
     // The plan's inventory share stays private; buyers only see the terms.
-    ...(paymentPlan?.enabled ? { paymentPlan: { enabled: true, depositAmount: paymentPlan.depositAmount, feeAmount: paymentPlan.feeAmount, maxTickets: paymentPlan.maxTickets, cadences: paymentPlan.cadences, signupEndsAt: paymentPlan.signupEndsAt, finalDueAt: paymentPlan.finalDueAt } } : {}),
+    ...(paymentPlan?.enabled ? { paymentPlan: { enabled: true, depositAmount: paymentPlan.depositAmount, feeAmount: paymentPlan.feeAmount, maxTickets: paymentPlan.maxTickets, minimumTotal: paymentPlan.minimumTotal, cadences: paymentPlan.cadences, signupEndsAt: paymentPlan.signupEndsAt, finalDueAt: paymentPlan.finalDueAt } } : {}),
     offers: (isWalkInEvent(draft.registrationMode) ? [] : draft.offers.filter(o => o.active)).map(({ stripeProductId, stripeTaxRateIds, taxCode, pools, ...offer }) => offer),
     ...(draft.venueVisibility === 'public' ? { venueName, address, postalCode: postalCode || '', directions } : {}),
   };

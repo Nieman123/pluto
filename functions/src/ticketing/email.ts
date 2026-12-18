@@ -1,7 +1,7 @@
 import type { EventDraft } from './domain';
 import type { Order } from './orders';
 
-export type EmailKind = 'receipt' | 'recovery' | 'transfer' | 'refund' | 'checkout-expired' | 'rsvp-pending' | 'rsvp-declined' | 'rsvp-confirmed' | 'rsvp-verification' | 'waitlist-verification' | 'waitlist-offer' | 'announcement' | 'event-reminder' | 'event-location' | 'event-rescheduled' | 'event-cancelled' | 'plan-started' | 'plan-payment' | 'plan-reminder' | 'plan-failed' | 'plan-final-notice' | 'plan-cancelled' | 'refund-plan';
+export type EmailKind = 'receipt' | 'recovery' | 'transfer' | 'refund' | 'checkout-expired' | 'rsvp-pending' | 'rsvp-declined' | 'rsvp-confirmed' | 'rsvp-verification' | 'waitlist-verification' | 'waitlist-offer' | 'announcement' | 'event-reminder' | 'event-location' | 'event-rescheduled' | 'event-cancelled' | 'plan-started' | 'plan-payment' | 'plan-reminder' | 'plan-failed' | 'plan-final-notice' | 'plan-cancelled' | 'refund-plan' | 'plan-card-expiring' | 'credit-expiring';
 export interface TicketingEmailInput {
   kind: EmailKind;
   order: Pick<Order, 'eventTitle' | 'total' | 'currency' | 'units' | 'taxAmount'>;
@@ -98,6 +98,20 @@ function content(input: TicketingEmailInput) {
       paragraphs: ['Your payment plan has been cancelled and the held tickets were released.', ...(amount ? ['The good news: the money you paid toward tickets is not lost. It is now Pluto ticket credit, and it is applied automatically at checkout when you are signed in.'] : [])],
       button: 'View my credit', help: 'Use your credit for this event while tickets remain, or for any Pluto event in the next 12 months.', note, noteLabel: true,
       notice: 'Ticket credit is separate from Pluto Points and cannot be exchanged for cash. The payment plan fee is non-refundable.',
+    };
+    case 'plan-card-expiring': return {
+      subject: `Update your card for your ${title} payment plan`, label: 'CARD EXPIRING', heading: 'Your card expires before your plan ends.',
+      preview: `The card on your ${title} payment plan expires before your last payment. Update it to avoid a missed payment.`,
+      paragraphs: ['The card saved on your payment plan expires before your final payment is due. Update it now so your next payments go through and your tickets stay on hold.'],
+      button: 'Update my card', help: 'It takes a minute from My tickets. Your schedule and amounts stay the same.', note, noteLabel: true,
+      notice: 'If a payment fails we retry automatically, but an up-to-date card avoids any risk to your tickets.',
+    };
+    case 'credit-expiring': return {
+      subject: 'Your Pluto ticket credit expires soon', label: 'TICKET CREDIT', heading: `You have ${money(amount || 0, order.currency)} to spend.`,
+      preview: `Your ${money(amount || 0, order.currency)} Pluto ticket credit expires soon. Use it on any Pluto event.`,
+      paragraphs: [`You have ${money(amount || 0, order.currency)} in Pluto ticket credit, and it expires soon. It's applied automatically when you check out for any Pluto event while signed in.`],
+      button: 'Find an event', help: 'Sign in with the same account when you check out and the credit comes off your total.', note, noteLabel: true,
+      notice: 'Ticket credit is separate from Pluto Points and cannot be exchanged for cash.',
     };
     case 'refund-plan': return {
       subject: `${title} payment plan refund`, label: 'REFUND PROCESSED', heading: 'Your refund is on its way.',

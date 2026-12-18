@@ -30,7 +30,8 @@ export const fcmSender: PushSender = async (tokens, message) => {
       notification: { title: message.title, body: message.body },
       data: { route: message.route, ...(message.data || {}) },
       android: { priority: 'high', notification: { sound: 'default' } },
-      apns: { payload: { aps: { sound: 'default' } } },
+      // Explicit alert headers so iOS shows it right away, also when the app is closed.
+      apns: { headers: { 'apns-push-type': 'alert', 'apns-priority': '10' }, payload: { aps: { sound: 'default' } } },
       webpush: { fcmOptions: { link: message.route } },
     });
     sent += result.successCount;
@@ -59,7 +60,7 @@ export async function tokensFor(db: Firestore, uids: string[]) {
   return byToken;
 }
 
-async function deliver(db: Firestore, uids: string[], message: PushMessage, send: PushSender) {
+export async function deliver(db: Firestore, uids: string[], message: PushMessage, send: PushSender = fcmSender) {
   const byToken = await tokensFor(db, uids);
   if (byToken.size === 0) return 0;
   const { sent, invalid } = await send([...byToken.keys()], message);

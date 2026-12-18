@@ -10,6 +10,7 @@ export const planRetryDays = [3, 7, planGraceDays];
 export const planReminderDays = 3;
 export const creditLifetimeMs = 365 * 86400000;
 const day = 86400000;
+const dollars = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 
 export interface PaymentPlanSettings {
   enabled: boolean;
@@ -17,6 +18,8 @@ export interface PaymentPlanSettings {
   feeAmount: number;
   maxTickets: number;
   capacityPercent: number;
+  // Smallest order (after discounts, before credit) that can use a plan.
+  minimumTotal: number;
   cadences: PlanCadence[];
   // Empty means "derive from the event start": sign-ups close 60 days out and
   // the final payment is due 30 days out, so defaults can be resold.
@@ -25,7 +28,7 @@ export interface PaymentPlanSettings {
 }
 
 export const defaultPaymentPlan: PaymentPlanSettings = {
-  enabled: false, depositAmount: 5000, feeAmount: 1000, maxTickets: 4, capacityPercent: 30,
+  enabled: false, depositAmount: 5000, feeAmount: 1000, maxTickets: 4, capacityPercent: 30, minimumTotal: 10000,
   cadences: [...planCadences], signupEndsAt: '', finalDueAt: '',
 };
 
@@ -48,6 +51,7 @@ export function validatePaymentPlan(raw: any, startAt: string): PaymentPlanSetti
     feeAmount: whole(raw.feeAmount ?? defaultPaymentPlan.feeAmount, 'fee', 0, 10000),
     maxTickets: whole(raw.maxTickets ?? defaultPaymentPlan.maxTickets, 'ticket limit', 1, 20),
     capacityPercent: whole(raw.capacityPercent ?? defaultPaymentPlan.capacityPercent, 'capacity share', 1, 100),
+    minimumTotal: whole(raw.minimumTotal ?? defaultPaymentPlan.minimumTotal, 'minimum order', 0, 10000000),
     cadences: cadences.length ? cadences : fail('Choose at least one payment plan schedule.'),
     signupEndsAt: optionalDate(raw.signupEndsAt, 'sign-up deadline'),
     finalDueAt: optionalDate(raw.finalDueAt, 'final payment date'),
@@ -111,6 +115,8 @@ export function planQuote(input: { settings?: PaymentPlanSettings; startAt: stri
   if (!settings.cadences.includes(input.cadence)) fail('Choose an available payment schedule.', 409);
   const window = planWindow(settings, input.startAt);
   if (now >= window.signupEndsAt) fail('Payment plan sign-ups have closed for this event. You can still pay in full.', 409);
+  const minimum = settings.minimumTotal ?? defaultPaymentPlan.minimumTotal;
+  if (input.total < minimum) fail(`Payment plans are for orders of ${dollars(minimum)} or more.`, 409);
   if (input.ticketCount > settings.maxTickets) fail(`Payment plans are limited to ${settings.maxTickets} ticket${settings.maxTickets === 1 ? '' : 's'} per order.`, 409);
   const deposit = Math.min(settings.depositAmount, balance), remaining = balance - deposit;
   if (remaining <= 0) fail('This order is small enough to pay in full today.', 409);
