@@ -24,6 +24,8 @@ export class AccountDeletion {
   get auth() { return this.authOverride || getAuth(); }
   async request(actor: DecodedIdToken, raw: any, idToken = '') {
     const key = requireDeletionConfirmation(actor, raw), ref = this.db.collection(deletionCollection).doc(actor.uid);
+    const plans = await this.db.collection('ticketingPlans').where('ownerUid', '==', actor.uid).where('status', 'in', ['provisioning', 'open', 'active', 'past-due', 'paying-off']).limit(1).get();
+    if (!plans.empty) fail('You have an active payment plan. Pay it off or cancel it in My tickets before deleting your account.', 409, 'payment-plan-active');
     const user = await this.auth.getUser(actor.uid);
     if (user.providerData.some(p => p.providerId === 'apple.com')) {
       if (actor.firebase?.sign_in_provider !== 'apple.com') fail('Confirm with Apple before deleting this account.', 400, 'apple-revocation-required');
@@ -80,6 +82,11 @@ export class AccountDeletion {
           // Repeat profile removal after ticket cleanup in case a previously
           // running server transaction overlapped the initial disable.
           await this.db.recursiveDelete(this.db.collection('userProfiles').doc(uid));
+          // Ticket credit and finished plans keep amounts for accounting, never contact details.
+          for (const name of ['ticketingPlans', 'ticketingCredits']) {
+            const rows = await this.db.collection(name).where('ownerUid', '==', uid).get();
+            for (const row of rows.docs) await row.ref.update({ ownerUid: `deleted_${hash(uid)}`, email: '', name: 'Deleted account', accountDeletedAt: Date.now() });
+          }
           await deleteFestivalUserData(this.db, uid);
           await deletePushTokens(this.db, uid);
           try { await this.auth.deleteUser(uid); } catch (error: any) { if (error.code !== 'auth/user-not-found') throw error; }

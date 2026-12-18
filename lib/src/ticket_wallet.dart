@@ -24,12 +24,18 @@ Future<Map<String, dynamic>> loadTicketWallet({
 
   final Set<String> warnings = <String>{};
   bool demo = false;
+  List<dynamic> plans = const <dynamic>[];
+  Map<String, dynamic>? credit;
   final List<int> savedTimes = <int>[];
   if (signedIn) {
     try {
       final Map<String, dynamic> linked = await request('mine',
           <String, dynamic>{if (claimPurchases) 'claimPurchases': true});
       demo = linked['demo'] == true;
+      if (linked['plans'] is List) plans = linked['plans'] as List;
+      if (linked['credit'] is Map) {
+        credit = Map<String, dynamic>.from(linked['credit'] as Map);
+      }
       if (linked['offline'] == true) savedTimes.add(linked['savedAt'] as int);
       for (final dynamic order in linked['orders'] as List) {
         orders[order['orderId'] as String] = order;
@@ -124,6 +130,8 @@ Future<Map<String, dynamic>> loadTicketWallet({
     'orders': orders.values.toList(),
     'tickets': tickets.values.toList(),
     'warnings': warnings.toList(),
+    'plans': plans,
+    if (credit != null) 'credit': credit,
     if (savedTimes.isNotEmpty) 'offline': true,
     if (savedTimes.isNotEmpty) 'savedAt': (savedTimes..sort()).first,
   };

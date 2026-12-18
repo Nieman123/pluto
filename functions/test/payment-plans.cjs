@@ -1,0 +1,215 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const { harness } = require('./ticketing-harness.cjs');
+
+const day = 86400000;
+function planEvent(h, plan = {}) {
+  return h.event(d => {
+    const startAt = new Date(Date.now() + 150 * day).toISOString(), endAt = new Date(Date.now() + 152 * day).toISOString();
+    Object.assign(d, { startAt, endAt, admissionStartsAt: startAt });
+    d.offers.forEach(o => { o.validFrom = startAt; o.validUntil = endAt; o.salesEnd = endAt; });
+    d.paymentPlan = { enabled: true, depositAmount: 5000, feeAmount: 1000, maxTickets: 4, capacityPercent: 30, cadences: ['monthly', 'biweekly'], ...plan };
+  });
+}
+
+function stripeExtras(h) {
+  const customers = [], created = [];
+  let decline = null;
+  const createSession = h.fake.checkout.sessions.create;
+  h.fake.checkout.sessions.create = async (p, opts = { idempotencyKey: randomUUID() }) => {
+    if (p.mode === 'setup') { const s = { id: `cs_setup_${randomUUID()}`, mode: 'setup', metadata: p.metadata, client_reference_id: p.client_reference_id, livemode: false, status: 'open', url: 'https://checkout.stripe.test/setup' }; h.sessions.set(s.id, s); return s; }
+    const s = await createSession(p, opts); s.mode = 'payment'; s.url = 'https://checkout.stripe.test/pay'; return s;
+  };
+  h.fake.customers = { create: async p => { const c = { id: `cus_${customers.length}`, ...p }; customers.push(c); return c; } };
+  h.fake.paymentIntents.create = async (p, opts) => {
+    const existing = created.find(i => i.key === opts.idempotencyKey);
+    if (existing) { if (existing.error) throw existing.error; return existing.intent; }
+    if (decline) {
+      const id = `pi_failed_${created.length}`, error = Object.assign(new Error(decline), { type: 'StripeCardError', payment_intent: { id } });
+      created.push({ key: opts.idempotencyKey, error }); throw error;
+    }
+    const intent = { id: `pi_inst_${created.length}`, status: 'succeeded', amount: p.amount, amount_received: p.amount, currency: 'usd', metadata: p.metadata, livemode: false };
+    created.push({ key: opts.idempotencyKey, intent, params: p }); h.intents.set(intent.id, intent); return intent;
+  };
+  h.fake.paymentIntents.search = async () => ({ data: [] });
+  return { customers, created, decline: value => { decline = value; } };
+}
+
+async function payDeposit(h, planId, card = { brand: 'visa', last4: '4242' }) {
+  const plan = (await h.service.plan(planId).get()).data(), s = h.sessions.get(plan.sessionId);
+  const charge = { id: `ch_${planId}`, billing_details: { address: { country: 'US', state: 'NC', postal_code: '28801', line1: '1 Main St', city: 'Asheville' } } };
+  const intent = { id: `pi_dep_${planId.slice(0, 8)}`, status: 'succeeded', amount_received: s.amount_total, currency: 'usd', metadata: s.metadata, latest_charge: charge, payment_method: { id: 'pm_card', card } };
+  h.intents.set(intent.id, intent); s.status = 'complete'; s.payment_status = 'paid'; s.payment_intent = intent;
+  await h.service.verifyPlanSession(planId);
+  return intent;
+}
+const pools = async (h, eid) => Object.fromEntries((await h.service.event(eid).collection('pools').get()).docs.map(d => [d.id, d.data()]));
+const buyer = h => ({ uid: `${h.prefix}_buyer`, email: `${h.prefix}@example.test`, email_verified: true, name: 'Plan Buyer' });
+async function makeDue(h, planId) {
+  const ref = h.service.plan(planId), plan = (await ref.get()).data(), next = plan.schedule.findIndex(e => e.paid < e.amount);
+  plan.schedule[next].dueAt = Date.now() - 1000;
+  await ref.update({ schedule: plan.schedule, nextChargeAt: Date.now() - 1000 });
+}
+async function cleanupPlans(h, uid) {
+  for (const name of ['ticketingPlans', 'ticketingCredits']) for (const doc of (await h.db.collection(name).where('ownerUid', '==', uid).get()).docs) await doc.ref.delete();
+  for (const doc of (await h.db.collection('ticketingOrders').where('ownerUid', '==', uid).get()).docs) {
+    for (const t of (await h.db.collection('ticketingTickets').where('orderId', '==', doc.id).get()).docs) await t.ref.delete();
+    await doc.ref.delete();
+  }
+}
+
+test('a payment plan holds tickets, charges on schedule and issues tickets only at payoff', async () => {
+  const h = harness(), stripe = stripeExtras(h), actor = buyer(h);
+  try {
+    const eid = await planEvent(h);
+    const quote = await h.service.quote({ eventId: eid, items: [{ offerId: 'weekend', quantity: 2 }] }, actor);
+    const monthly = quote.plans.find(p => p.cadence === 'monthly');
+    assert.equal(monthly.available, true); assert.equal(monthly.dueToday, 6000); assert.equal(monthly.deposit, 5000);
+    assert.equal(monthly.installments.reduce((n, e) => n + e.amount, 0), 15000, 'deposit + installments equal the ticket total');
+    assert.ok(monthly.installments.length >= 3 && monthly.installments.every(e => e.dueAt < Date.now() + 120 * day + 1000));
+    await assert.rejects(h.service.planCheckout({ eventId: eid, accessKey: h.newKey(), name: 'Plan Buyer', cadence: 'monthly', items: [{ offerId: 'weekend', quantity: 2 }] }, actor), /accept the payment plan terms/);
+    await assert.rejects(h.service.planCheckout({ eventId: eid, accessKey: h.newKey(), name: 'Plan Buyer', cadence: 'monthly', agreed: true, items: [{ offerId: 'weekend', quantity: 5 }] }, actor), /limited to 4 tickets/);
+    await assert.rejects(h.service.planCheckout({ eventId: eid, accessKey: h.newKey(), name: 'x', cadence: 'monthly', agreed: true, items: [{ offerId: 'weekend', quantity: 1 }] }, null), /Sign in/);
+
+    const started = await h.service.planCheckout({ eventId: eid, accessKey: h.newKey(), name: 'Plan Buyer', cadence: 'monthly', agreed: true, items: [{ offerId: 'weekend', quantity: 2 }] }, actor);
+    assert.equal(started.status, 'open'); assert.equal(started.dueToday, 6000); assert.ok(started.clientSecret);
+    const session = [...h.sessions.values()].find(s => s.metadata?.pluto_plan_id === started.planId);
+    assert.equal(session.amount_total, 6000);
+    assert.equal((await pools(h, eid)).friday.held, 2); assert.equal((await pools(h, eid)).friday.planned, 2);
+
+    await payDeposit(h, started.planId);
+    let plan = (await h.service.plan(started.planId).get()).data();
+    assert.equal(plan.status, 'active'); assert.equal(plan.paidAmount, 5000); assert.equal(plan.feePaid, 1000); assert.equal(plan.paymentMethodId, 'pm_card');
+    assert.equal((await h.db.collection('ticketingTickets').where('ownerUid', '==', actor.uid).get()).size, 0, 'no ticket or QR exists before payoff');
+    const started2 = await h.service.planView(started.planId, actor);
+    assert.equal(started2.outstanding, 15000); assert.equal(started2.card.last4, '4242');
+    await assert.rejects(h.service.planView(started.planId, { ...actor, uid: 'someone-else' }), /not found/);
+
+    for (let n = 0; n < plan.schedule.length; n++) {
+      await makeDue(h, started.planId);
+      assert.equal(await h.service.chargeDue(started.planId), 'paid');
+    }
+    assert.match(stripe.created[0].params.statement_descriptor_suffix, /^PLAN 1\//);
+    assert.equal(stripe.created[0].params.off_session, true);
+    plan = (await h.service.plan(started.planId).get()).data();
+    assert.equal(plan.status, 'paid'); assert.ok(plan.orderId);
+    const order = (await h.service.order(plan.orderId).get()).data();
+    assert.equal(order.method, 'plan'); assert.equal(order.status, 'paid'); assert.equal(order.total, 20000); assert.equal(order.planFee, 1000);
+    const tickets = await h.db.collection('ticketingTickets').where('orderId', '==', plan.orderId).get();
+    assert.equal(tickets.size, 2); assert.ok(tickets.docs.every(t => t.data().status === 'valid' && t.data().ownerUid === actor.uid));
+    const after = await pools(h, eid);
+    assert.equal(after.friday.held, 0); assert.equal(after.friday.sold, 2); assert.equal(after.friday.planned, 0);
+    const emails = (await h.db.collection('ticketingEmailJobs').where('planId', '==', started.planId).get()).docs.map(d => d.data().type);
+    assert.ok(emails.includes('plan-started') && emails.includes('plan-payment'));
+
+    // Staff refund of one plan ticket goes back to the newest card payments.
+    const refund = await h.service.refund(plan.orderId, [tickets.docs[0].id], h.newKey(), h.staff);
+    assert.equal(refund.status, 'succeeded');
+    const refunded = [...h.refunds.values()].filter(r => r.metadata?.pluto_plan_id === started.planId);
+    assert.equal(refunded.reduce((n, r) => n + r.amount, 0), 10000);
+  } finally { await cleanupPlans(h, actor.uid); await h.cleanup(); }
+});
+
+test('a failed installment retries, then cancels into 12-month ticket credit that applies at checkout', async () => {
+  const h = harness(), stripe = stripeExtras(h), actor = buyer(h);
+  try {
+    const eid = await planEvent(h);
+    const started = await h.service.planCheckout({ eventId: eid, accessKey: h.newKey(), name: 'Plan Buyer', cadence: 'biweekly', agreed: true, items: [{ offerId: 'weekend', quantity: 1 }] }, actor);
+    await payDeposit(h, started.planId);
+    stripe.decline('Your card was declined.');
+    await makeDue(h, started.planId);
+    assert.equal(await h.service.chargeDue(started.planId), 'failed');
+    let plan = (await h.service.plan(started.planId).get()).data();
+    assert.equal(plan.status, 'past-due'); assert.equal(plan.failures, 1);
+    assert.ok(Math.abs(plan.nextChargeAt - (plan.failedAt + 3 * day)) < 1000, 'first retry after 3 days');
+    assert.ok(Math.abs(plan.graceEndsAt - (plan.failedAt + 10 * day)) < 1000, '10-day grace period');
+    const view = await h.service.planView(started.planId, actor);
+    assert.equal(view.status, 'past-due'); assert.equal(view.lastFailure, 'Your card was declined.');
+    // The tickets stay held during grace.
+    assert.equal((await pools(h, eid)).friday.held, 1);
+
+    // Retries on day 3, 7 and 10, then the plan is cancelled at the end of grace.
+    for (const offset of [3, 7, 10]) {
+      await h.service.plan(started.planId).update({ nextChargeAt: Date.now() - 1000 });
+      assert.equal(await h.service.chargeDue(started.planId), 'failed', `retry on day ${offset}`);
+    }
+    plan = (await h.service.plan(started.planId).get()).data();
+    assert.equal(plan.nextChargeAt, null); assert.equal(plan.failures, 4);
+    const types = (await h.db.collection('ticketingEmailJobs').where('planId', '==', started.planId).get()).docs.map(d => d.data().type);
+    assert.ok(types.includes('plan-failed') && types.includes('plan-final-notice'));
+    await h.service.plan(started.planId).update({ graceEndsAt: Date.now() - 1000 });
+    await h.service.planMaintenance();
+    plan = (await h.service.plan(started.planId).get()).data();
+    assert.equal(plan.status, 'cancelled');
+    const p = await pools(h, eid);
+    assert.equal(p.friday.held, 0); assert.equal(p.friday.planned, 0, 'tickets go back on sale');
+    const credit = await h.service.credits(actor);
+    assert.equal(credit.available, 5000, 'the deposit (not the plan fee) becomes credit');
+    assert.ok(credit.credits[0].expiresAt > Date.now() + 364 * day);
+
+    // Credit is applied automatically: a 1-ticket order ($100) with $50 credit charges $50 today.
+    const quote = await h.service.quote({ eventId: eid, items: [{ offerId: 'weekend', quantity: 1 }] }, actor);
+    assert.equal(quote.full.creditApplied, 5000); assert.equal(quote.full.dueToday, 5000);
+    const purchase = await h.service.planCheckout({ eventId: eid, accessKey: h.newKey(), name: 'Plan Buyer', items: [{ offerId: 'friday', quantity: 1 }] }, actor);
+    assert.equal(purchase.creditApplied, 5000); assert.equal(purchase.dueToday, 1000);
+    assert.equal((await h.service.credits(actor)).available, 0, 'credit is held during checkout');
+    await payDeposit(h, purchase.planId);
+    const done = (await h.service.plan(purchase.planId).get()).data();
+    assert.equal(done.status, 'paid');
+    const order = (await h.service.order(done.orderId).get()).data();
+    assert.equal(order.total, 6000); assert.equal(order.creditApplied, 5000);
+    assert.equal((await h.service.credits(actor)).available, 0);
+    const remaining = (await h.db.collection('ticketingCredits').where('ownerUid', '==', actor.uid).get()).docs[0].data();
+    assert.equal(remaining.remaining, 0); assert.equal(remaining.held, 0);
+  } finally { await cleanupPlans(h, actor.uid); await h.cleanup(); }
+});
+
+test('credit that covers the whole order issues tickets with no card payment; buyers can cancel to credit', async () => {
+  const h = harness(); stripeExtras(h); const actor = buyer(h);
+  try {
+    const eid = await planEvent(h);
+    await h.db.collection('ticketingCredits').doc(`test_${h.prefix}`).set({ ownerUid: actor.uid, email: actor.email, name: 'Plan Buyer', amount: 20000, remaining: 20000, held: 0,
+      expiresAt: Date.now() + 30 * day, createdAt: Date.now(), livemode: false, uses: [] });
+    const result = await h.service.planCheckout({ eventId: eid, accessKey: h.newKey(), name: 'Plan Buyer', items: [{ offerId: 'friday', quantity: 1 }] }, actor);
+    assert.equal(result.status, 'paid'); assert.equal(result.dueToday, 0);
+    assert.equal((await h.service.credits(actor)).available, 14000);
+    assert.equal((await h.db.collection('ticketingTickets').where('ownerUid', '==', actor.uid).get()).size, 1);
+
+    // A plan using credit for part of the deposit, then cancelled by the buyer, returns everything paid as credit.
+    const started = await h.service.planCheckout({ eventId: eid, accessKey: h.newKey(), name: 'Plan Buyer', cadence: 'monthly', agreed: true, items: [{ offerId: 'weekend', quantity: 2 }] }, actor);
+    assert.equal(started.creditApplied, 14000);
+    await payDeposit(h, started.planId);
+    const cancelled = await h.service.cancelByBuyer(started.planId, actor);
+    assert.equal(cancelled.status, 'cancelled'); assert.equal(cancelled.credit, 19000);
+    assert.equal((await h.service.credits(actor)).available, 19000);
+    // Expired credit is ignored.
+    await h.db.collection('ticketingCredits').doc(`test_${h.prefix}`).update({ expiresAt: Date.now() - 1 });
+    assert.equal((await h.service.credits(actor)).available, 19000);
+  } finally { await cleanupPlans(h, actor.uid); await h.cleanup(); }
+});
+
+test('an unpaid plan checkout releases inventory and held credit when it expires', async () => {
+  const h = harness(); stripeExtras(h); const actor = buyer(h);
+  try {
+    const eid = await planEvent(h);
+    const started = await h.service.planCheckout({ eventId: eid, accessKey: h.newKey(), name: 'Plan Buyer', cadence: 'monthly', agreed: true, items: [{ offerId: 'weekend', quantity: 1 }] }, actor);
+    await assert.rejects(h.service.planCheckout({ eventId: eid, accessKey: h.newKey(), name: 'Plan Buyer', cadence: 'monthly', agreed: true, items: [{ offerId: 'weekend', quantity: 1 }] }, actor), /unpaid checkout/);
+    await h.service.plan(started.planId).update({ expiresAt: Date.now() - 1 });
+    await h.service.planMaintenance();
+    assert.equal((await h.service.plan(started.planId).get()).data().status, 'expired');
+    const p = await pools(h, eid);
+    assert.equal(p.friday.held, 0); assert.equal(p.friday.planned, 0);
+  } finally { await cleanupPlans(h, actor.uid); await h.cleanup(); }
+});
+
+test('plan capacity share and sign-up deadline are enforced', async () => {
+  const h = harness(); stripeExtras(h); const actor = buyer(h);
+  try {
+    const eid = await planEvent(h, { capacityPercent: 2 });
+    await assert.rejects(h.service.planCheckout({ eventId: eid, accessKey: h.newKey(), name: 'Plan Buyer', cadence: 'monthly', agreed: true, items: [{ offerId: 'weekend', quantity: 2 }] }, actor), /Payment plan spots/);
+    const closed = await planEvent(h, { signupEndsAt: new Date(Date.now() - day).toISOString(), finalDueAt: new Date(Date.now() + 10 * day).toISOString() });
+    const quote = await h.service.quote({ eventId: closed, items: [{ offerId: 'weekend', quantity: 1 }] }, actor);
+    assert.ok(quote.plans.every(p => !p.available && /closed/.test(p.reason)));
+  } finally { await cleanupPlans(h, actor.uid); await h.cleanup(); }
+});

@@ -25,7 +25,7 @@ export function appCheckMode(env: NodeJS.ProcessEnv = process.env): AppCheckMode
 // viewing routes are deliberately excluded so door scanning and email links
 // keep working on older clients.
 export const appCheckProtectedPaths = new Set([
-  '/checkout', '/rsvp', '/rsvp/verification', '/rsvp/upgrade/verification',
+  '/checkout', '/plan/checkout', '/rsvp', '/rsvp/verification', '/rsvp/upgrade/verification',
   '/waitlist/verification', '/waitlist/join', '/recover',
   '/native-checkout/create', '/rewards/claim', '/rewards/redeem',
 ]);

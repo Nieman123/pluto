@@ -66,7 +66,7 @@ export class Catalog {
     if ((before?.revision || 0) !== revision) fail('Another editor saved this event. Reload before saving.', 409);
     if (ticketingOnly && !before) fail('Create the event in Event Studio first.', 404);
     if (!raw || typeof raw !== 'object') fail('Missing event settings.');
-    const fields = ['registrationMode', 'doorPrice', 'admissionNotes', 'offers', 'pools', 'promos', 'tax', 'remindersEnabled', 'waitlistEnabled', 'waitlistOfferMinutes'];
+    const fields = ['registrationMode', 'doorPrice', 'admissionNotes', 'offers', 'pools', 'promos', 'tax', 'remindersEnabled', 'waitlistEnabled', 'waitlistOfferMinutes', 'paymentPlan'];
     const settings = Object.fromEntries(fields.filter(key => Object.prototype.hasOwnProperty.call(raw, key)).map(key => [key, raw[key]]));
     const mergeSettings = (source: EventDraft) => validateDraft({ ...source, ...settings,
       ...(isWalkInEvent(settings.registrationMode) ? { venueVisibility: 'public', venueRevealScheduled: false, venueRevealAt: null } : {}) });
