@@ -200,20 +200,36 @@ export function renderTicketingEmail(input: TicketingEmailInput) {
     [...[...lines.values()].map(line => `${line.name} × ${line.quantity}: ${money(line.amount, order.currency)}`),
       showTotal ? `${totalLabel}: ${money(total, order.currency)}` : '',
       kind === 'receipt' && order.taxAmount ? `Includes tax: ${money(order.taxAmount, order.currency)}` : ''].filter(Boolean).join('\n'),
-    c.note ? `${(c as any).noteLabel ? 'Payment details' : 'Organizer note'}: ${c.note}` : '', `${c.button}: ${input.actionUrl}`, calendarUrl ? `Add to Calendar: ${calendarUrl}` : '', c.help, c.notice,
+    c.note ? ((c as any).noteLabel ? `Payment details\n${c.note}` : `Organizer note: ${c.note}`) : '', `${c.button}: ${input.actionUrl}`, calendarUrl ? `Add to Calendar: ${calendarUrl}` : '', c.help, c.notice,
     `My tickets: ${input.baseUrl}/app/tickets\nPluto · Events for dance music enthusiasts`,
   ].filter(Boolean).join('\n\n');
+  /**
+   * Payment details arrive one item per line. "Label: value" lines become
+   * aligned rows, a line ending in nothing but text becomes a small heading
+   * (e.g. "Upcoming payments") or, when it is a sentence, a short paragraph.
+   */
+  const paymentDetails = (note: string) => {
+    const rows = note.split('\n').map(line => line.trim()).filter(Boolean).map(line => {
+      const pair = /^([^:.]{1,40}): (.+)$/.exec(line);
+      if (pair) return `<tr><td style="padding:7px 12px 7px 0;color:#b7a5c5;font-size:14px;line-height:1.5;vertical-align:top">${escape(pair[1])}</td><td align="right" style="padding:7px 0;color:#f7f3fc;font-size:14px;font-weight:700;line-height:1.5;vertical-align:top">${escape(pair[2])}</td></tr>`;
+      if (!/[.!?]$/.test(line)) return `<tr><td colspan="2" style="padding:16px 0 4px;color:#c4a2ff;font-size:11px;font-weight:700;letter-spacing:1.5px">${escape(line.toUpperCase())}</td></tr>`;
+      return `<tr><td colspan="2" style="padding:10px 0 4px;color:#ddd5e6;font-size:14px;line-height:1.6">${escape(line)}</td></tr>`;
+    }).join('');
+    return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 26px;background-color:#251c30;border:1px solid #493855;border-radius:12px"><tr><td style="padding:20px 24px">
+<p style="margin:0 0 6px;color:#ffcc8b;font-size:11px;font-weight:700;letter-spacing:1.5px">PAYMENT DETAILS</p>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">${rows}</table></td></tr></table>`;
+  };
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>${escape(c.subject)}</title>
-<style>@media only screen and (max-width:600px){.email-wrap{padding:16px 10px!important}.email-content{padding:28px 22px!important}.email-heading{font-size:29px!important}.email-brand{font-size:30px!important}}</style></head>
+<style>@media only screen and (max-width:600px){.email-wrap{padding:16px 10px!important}.email-content{padding:28px 22px!important}.email-heading{font-size:29px!important}}</style></head>
 <body style="margin:0;padding:0;background-color:#100e15;color:#f7f3fc;font-family:Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%">
 <div style="display:none;font-size:1px;line-height:1px;color:#100e15;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all">${escape(c.preview)}</div>
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#100e15"><tr><td class="email-wrap" align="center" style="padding:36px 16px">
 <!--[if mso]><table role="presentation" width="600" cellspacing="0" cellpadding="0" border="0"><tr><td><![endif]-->
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:600px">
-<tr><td style="padding:0 8px 25px"><a class="email-brand" href="${escape(input.baseUrl)}" style="color:#f7f3fc;font-size:34px;font-weight:800;letter-spacing:8px;text-decoration:none">PLUTO<span style="color:#ffae45">.</span></a>${input.staging ? '<p style="margin:12px 0 0;color:#ffcc8b;font-size:11px;font-weight:700;letter-spacing:1.5px">STAGING · TEST EMAIL</p>' : ''}</td></tr>
+<tr><td style="padding:0 8px 22px"><a href="${escape(input.baseUrl)}" style="text-decoration:none"><img src="${escape(input.baseUrl)}/assets/images/pluto-logo-email.png" width="72" height="70" alt="Pluto" style="display:block;width:72px;height:70px;border:0;outline:none;color:#f7f3fc;font-size:22px;font-weight:800"></a>${input.staging ? '<p style="margin:12px 0 0;color:#ffcc8b;font-size:11px;font-weight:700;letter-spacing:1.5px">STAGING · TEST EMAIL</p>' : ''}</td></tr>
 <tr><td style="background-color:#1b1523;border:1px solid #3e304c;border-radius:20px;overflow:hidden">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td style="height:5px;line-height:5px;font-size:1px;background-color:#c4a2ff;border-radius:20px 20px 0 0">&nbsp;</td></tr>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
 <tr><td class="email-content" style="padding:38px 38px 34px">
 <p style="margin:0 0 16px;color:#ffcc8b;font-size:11px;font-weight:700;letter-spacing:2px">${c.label}</p>
 <h1 class="email-heading" style="margin:0 0 20px;color:#f7f3fc;font-size:36px;line-height:1.18;letter-spacing:-1px;font-weight:800">${escape(c.heading)}</h1>
@@ -227,7 +243,8 @@ ${showReference ? `<p style="margin:0;color:#b7a5c5;font-size:11px;letter-spacin
 ${summary || showTotal ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;border-top:1px solid #493855">${summary}${showTotal ? `<tr><td style="padding-top:18px;color:#f7f3fc;font-size:15px;font-weight:700">${totalLabel}</td><td align="right" style="padding-top:18px;color:#f7f3fc;font-size:23px;font-weight:700;white-space:nowrap">${escape(money(total, order.currency))}</td></tr>` : ''}</table>` : ''}
 ${kind === 'receipt' && order.taxAmount ? `<p style="margin:8px 0 0;color:#b7a5c5;font-size:12px;text-align:right">Includes tax ${escape(money(order.taxAmount, order.currency))}</p>` : ''}
 </td></tr></table>
-${c.note ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 24px;border-left:3px solid #ffae45"><tr><td style="padding:4px 0 4px 16px"><p style="margin:0 0 8px;color:#ffcc8b;font-size:11px;font-weight:700;letter-spacing:1px">${(c as any).noteLabel ? 'PAYMENT DETAILS' : 'ORGANIZER NOTE'}</p><p style="margin:0;color:#ddd5e6;font-size:15px;line-height:1.6;white-space:pre-line;overflow-wrap:anywhere">${escape(c.note)}</p></td></tr></table>` : ''}
+${c.note && (c as any).noteLabel ? paymentDetails(c.note) : ''}
+${c.note && !(c as any).noteLabel ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 24px;border-left:3px solid #ffae45"><tr><td style="padding:4px 0 4px 16px"><p style="margin:0 0 8px;color:#ffcc8b;font-size:11px;font-weight:700;letter-spacing:1px">ORGANIZER NOTE</p><p style="margin:0;color:#ddd5e6;font-size:15px;line-height:1.6;white-space:pre-line;overflow-wrap:anywhere">${escape(c.note)}</p></td></tr></table>` : ''}
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td align="center" bgcolor="#c4a2ff" style="border-radius:10px;mso-padding-alt:17px 24px"><a href="${escape(input.actionUrl)}" style="display:block;padding:17px 24px;border:1px solid #c4a2ff;border-radius:10px;color:#20122c;font-size:16px;line-height:1.3;font-weight:700;text-align:center;text-decoration:none">${escape(c.button)} &rarr;</a></td></tr></table>
 ${c.help ? `<p style="margin:14px 0 0;color:#b7a5c5;font-size:12px;line-height:1.6;text-align:center">${escape(c.help)}</p>` : ''}
 <p style="margin:28px 0 0;padding-top:24px;border-top:1px solid #3e304c;color:#b7a5c5;font-size:13px;line-height:1.7">${escape(c.notice)}</p>

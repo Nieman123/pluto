@@ -59,6 +59,7 @@ export const creditRemindAt = (expiresAt: number, now: number) => {
   for (const lead of [30, 7]) if (expiresAt - lead * day > now) return expiresAt - lead * day;
   return null;
 };
+const brandName = (brand: string) => ({ amex: 'American Express', diners: 'Diners Club', jcb: 'JCB', unionpay: 'UnionPay', mastercard: 'Mastercard' } as Record<string, string>)[brand] || (brand ? brand[0].toUpperCase() + brand.slice(1) : 'Card');
 const money = (cents: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'usd' }).format(cents / 100);
 function dateLabel(at: number, timezone: string) {
   try { return new Intl.DateTimeFormat('en-US', { timeZone: timezone, month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(at)); }
@@ -371,8 +372,9 @@ export class Plans extends Communications {
   }
 
   private scheduleNote(plan: Pick<Plan, 'schedule' | 'timezone' | 'total' | 'creditApplied' | 'paidAmount'>) {
+    // One item per line: the email renders "Label: value" lines as rows.
     const remaining = plan.schedule.filter(e => e.paid < e.amount).map(e => `${dateLabel(e.dueAt, plan.timezone)}: ${money(e.amount - e.paid)}`);
-    return `Remaining balance ${money(planOutstanding(plan))}.${remaining.length ? ` Upcoming payments: ${remaining.join(' · ')}.` : ''}`;
+    return [`Remaining balance: ${money(planOutstanding(plan))}`, ...(remaining.length ? ['Upcoming payments', ...remaining] : [])].join('\n');
   }
 
   // ---------- Payments ----------
@@ -472,7 +474,7 @@ export class Plans extends Communications {
         nextChargeAt: paused ? null : retry !== null && retry <= graceEndsAt ? retry : null });
       const due = amountDueNow(plan, now);
       const kind: EmailKind | null = failures <= 2 ? 'plan-failed' : failures === 3 ? 'plan-final-notice' : null;
-      if (kind) this.queuePlanEmail(tx, planId, kind, plan, { amount: due, note: `Update your card or pay ${money(due)} by ${dateLabel(graceEndsAt, plan.timezone)} to keep your tickets. After that date your order is cancelled, the tickets go back on sale, and the ${money(plan.paidAmount + plan.creditApplied)} you have paid toward tickets becomes Pluto ticket credit for 12 months.` }, `${failedAt}-${failures}`);
+      if (kind) this.queuePlanEmail(tx, planId, kind, plan, { amount: due, note: [`Amount due: ${money(due)}`, `Pay by: ${dateLabel(graceEndsAt, plan.timezone)}`, `Paid toward tickets so far: ${money(plan.paidAmount + plan.creditApplied)}`, `If it's still unpaid after that date, your order is cancelled, the tickets go back on sale, and what you've paid toward tickets becomes Pluto ticket credit for 12 months.`].join('\n') }, `${failedAt}-${failures}`);
     });
   }
 
@@ -563,7 +565,7 @@ export class Plans extends Communications {
       this.releasePlanInventory(tx, current, reads);
       if (amount > 0 && !existing.exists) this.issueCredit(tx, creditId, { ownerUid: current.ownerUid, email: current.email, name: current.name, amount, sourceLabel: `${current.eventTitle} payment plan`, planId, eventId: current.eventId });
       tx.update(ref, { status: 'cancelled', cancelledAt: Date.now(), cancelReason: reason, creditId: amount > 0 ? creditId : '', nextChargeAt: null, remindAt: null, manualSessions: [] });
-      this.queuePlanEmail(tx, planId, 'plan-cancelled', current, { amount, note: amount > 0 ? `${money(amount)} is now Pluto ticket credit on your account. It expires on ${dateLabel(Date.now() + creditLifetimeMs, current.timezone)} and applies automatically when you buy tickets to any Pluto event while signed in.` : 'No payments toward tickets had been made, so no credit was issued.' });
+      this.queuePlanEmail(tx, planId, 'plan-cancelled', current, { amount, note: amount > 0 ? [`Ticket credit: ${money(amount)}`, `Credit expires: ${dateLabel(Date.now() + creditLifetimeMs, current.timezone)}`].join('\n') : 'No payments toward tickets had been made, so no credit was issued.' });
       return { status: 'cancelled', credit: amount };
     });
     return result;
@@ -783,7 +785,7 @@ export class Plans extends Communications {
         if (plan.status !== 'active' || !plan.remindAt || plan.remindAt > Date.now() || next < 0) return;
         const entry = plan.schedule[next];
         tx.update(doc.ref, { remindAt: null, remindedFor: entry.dueAt });
-        if (plan.remindedFor !== entry.dueAt) this.queuePlanEmail(tx, doc.id, 'plan-reminder', plan, { amount: entry.amount - entry.paid, note: `${money(entry.amount - entry.paid)} will be charged to your ${plan.card ? `${plan.card.brand} ending ${plan.card.last4}` : 'saved card'} on ${dateLabel(entry.dueAt, plan.timezone)}. ${this.scheduleNote(plan)}` }, String(entry.dueAt));
+        if (plan.remindedFor !== entry.dueAt) this.queuePlanEmail(tx, doc.id, 'plan-reminder', plan, { amount: entry.amount - entry.paid, note: [`Next charge: ${money(entry.amount - entry.paid)} on ${dateLabel(entry.dueAt, plan.timezone)}`, `Card: ${plan.card ? `${brandName(plan.card.brand)} ending ${plan.card.last4}` : 'Saved card'}`, this.scheduleNote(plan)].join('\n') }, String(entry.dueAt));
       });
     });
     const [cardChecks, disputeSubmits, creditReminders] = await Promise.all([
@@ -800,7 +802,7 @@ export class Plans extends Communications {
         const lastDue = unpaid.length ? Math.max(...unpaid.map(entry => entry.dueAt)) : 0;
         const warn = planLiveStatuses.includes(plan.status) && !plan.pausedAt && expires !== null && lastDue > expires && plan.cardWarnedFor !== plan.paymentMethodId;
         tx.update(doc.ref, { cardCheckAt: null, ...(warn ? { cardWarnedFor: plan.paymentMethodId || '' } : {}) });
-        if (warn) this.queuePlanEmail(tx, doc.id, 'plan-card-expiring', plan, { note: `Card on file: ${plan.card!.brand} ending ${plan.card!.last4}, expires ${String(plan.card!.expMonth).padStart(2, '0')}/${plan.card!.expYear}. Last payment due ${dateLabel(lastDue, plan.timezone)}.` }, plan.paymentMethodId || 'card');
+        if (warn) this.queuePlanEmail(tx, doc.id, 'plan-card-expiring', plan, { note: [`Card on file: ${brandName(plan.card!.brand)} ending ${plan.card!.last4}`, `Card expires: ${String(plan.card!.expMonth).padStart(2, '0')}/${plan.card!.expYear}`, `Last payment due: ${dateLabel(lastDue, plan.timezone)}`].join('\n') }, plan.paymentMethodId || 'card');
       });
     });
     await run(disputeSubmits.docs, doc => this.submitDisputeEvidence(doc.id));
@@ -969,7 +971,7 @@ export class Plans extends Communications {
     const config = deploymentConfig(), expires = new Date(credit.expiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' });
     const payload = { from: process.env.TICKETING_EMAIL_FROM || 'Pluto Events <tickets@pluto.events>', to: [credit.email],
       ...renderTicketingEmail({ kind: 'credit-expiring', order: { eventTitle: 'Pluto', total: credit.remaining, currency: 'usd', units: [] }, orderId: '', actionUrl: `${config.baseUrl}/events`,
-        baseUrl: config.baseUrl, amount: credit.remaining, note: `Expires ${expires}.`, staging: config.environment === 'staging' }) };
+        baseUrl: config.baseUrl, amount: credit.remaining, note: `Expires: ${expires}`, staging: config.environment === 'staging' }) };
     const jobId = `credit-expiring_${hash(`${creditId}:${suffix}`).slice(0, 40)}`;
     tx.set(this.db.collection('ticketingEmailJobs').doc(jobId), { type: 'credit-expiring', creditId, to: credit.email, eventId: credit.eventId || '', status: 'pending', createdAt: Date.now(), attempts: 0, emailPayload: payload });
   }

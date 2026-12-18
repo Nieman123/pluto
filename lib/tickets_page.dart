@@ -862,9 +862,14 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
     final wallet =
         _orderId == null && _holderToken == null && _transferToken == null;
     final showOrders = widget.uri.queryParameters['view'] == 'orders';
+    // Live plans sit with tickets; ended plans (paid off, cancelled,
+    // refunded) move to Orders, where they stay for 30 days.
+    const List<String> livePlanStatuses = <String>['active', 'past-due', 'paying-off'];
     final plans = wallet
         ? (data?['plans'] as List? ?? <dynamic>[])
             .map((dynamic p) => Map<String, dynamic>.from(p as Map))
+            .where((Map<String, dynamic> p) =>
+                livePlanStatuses.contains(p['status']) != showOrders)
             .toList()
         : <Map<String, dynamic>>[];
     final Map<String, dynamic>? credit = wallet &&
@@ -975,7 +980,7 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
             busy: _busy || data?['offline'] == true,
             onAction: _planAction,
             onCancel: _cancelPlan),
-      if (wallet && showOrders && orders.isEmpty && !_busy)
+      if (wallet && showOrders && orders.isEmpty && plans.isEmpty && !_busy)
         _panel(children: <Widget>[_title('No orders yet')]),
       if (wallet &&
           !showOrders &&

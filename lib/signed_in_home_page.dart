@@ -7,11 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'current_events_repository.dart';
-import 'src/app_review_access.dart';
 import 'src/event_checkout_link.dart';
+import 'src/festival/festival_image_cache.dart';
 import 'src/festival/festival_models.dart';
 import 'src/festival/festival_schedule.dart';
 import 'src/festival/festival_session.dart';
+import 'src/home_feed.dart';
 import 'src/native_environment.dart';
 import 'src/theme/pluto_ui.dart';
 import 'user_profile_repository.dart';
@@ -37,29 +38,15 @@ class SignedInHomePage extends StatelessWidget {
   }) : super(key: key);
 
   final User user;
-  late final Stream<List<CurrentEvent>> _upcomingEvents =
-      CurrentEventsRepository(
-    tokenProvider: () => user.getIdToken(),
-    reviewEnrollment: () =>
-        AppReviewAccess(FirebaseFirestore.instance).isEnrolled(user.uid),
-  ).watchEvents(onlyActive: true);
-  final UserProfileRepository _profileRepository = UserProfileRepository();
-  late final Future<void> _ensureProfileFuture =
-      _profileRepository.ensureProfileForUser(user);
 
-  String _displayNameForUser(User user) {
-    final String explicitName = (user.displayName ?? '').trim();
-    if (explicitName.isNotEmpty) {
-      return explicitName;
-    }
+  /// Profile and events shared across rebuilds, painted from the device's
+  /// saved copy first and refreshed in the background.
+  late final HomeFeed _feed = HomeFeed.of(user);
 
-    final String email = (user.email ?? '').trim();
-    if (!email.contains('@')) {
-      return 'Member';
-    }
-    final String localPart = email.split('@').first.trim();
-    return localPart.isEmpty ? 'Member' : localPart;
-  }
+  static Duration _motion(BuildContext context, int ms) =>
+      MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : Duration(milliseconds: ms);
 
   Future<void> _openLink(String url) async {
     final String normalizedUrl = url.trim();
@@ -142,22 +129,44 @@ class SignedInHomePage extends StatelessWidget {
   }
 
   Widget _buildGreetingHeader(BuildContext context) {
-    final String displayName = _displayNameForUser(user);
+    // The profile's display name (what Edit profile changes) wins over the
+    // sign-in account's name, and updates live.
+    return StreamBuilder<UserProfile?>(
+      stream: _feed.profile,
+      initialData: _feed.profile.latest,
+      builder: (BuildContext context, AsyncSnapshot<UserProfile?> snapshot) {
+        final String profileName = (snapshot.data?.displayName ?? '').trim();
+        final String displayName =
+            profileName.isNotEmpty ? profileName : _feed.fallbackName;
+        return _greeting(context, displayName);
+      },
+    );
+  }
+
+  Widget _greeting(BuildContext context, String displayName) {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final bool isCompact = constraints.maxWidth < 560;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(
-              'Welcome back, $displayName',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: _DashboardColors.ink,
-                fontSize: isCompact ? 25 : 30,
-                fontWeight: FontWeight.w800,
-                height: 1.12,
+            AnimatedSwitcher(
+              duration: _motion(context, 320),
+              layoutBuilder: (Widget? current, List<Widget> previous) => Stack(
+                alignment: Alignment.topLeft,
+                children: <Widget>[...previous, if (current != null) current],
+              ),
+              child: Text(
+                'Welcome back, $displayName',
+                key: ValueKey<String>(displayName),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: _DashboardColors.ink,
+                  fontSize: isCompact ? 25 : 30,
+                  fontWeight: FontWeight.w800,
+                  height: 1.12,
+                ),
               ),
             ),
             const SizedBox(height: 5),
@@ -177,46 +186,27 @@ class SignedInHomePage extends StatelessWidget {
   }
 
   Widget _buildPointsOverview(BuildContext context) {
-    return FutureBuilder<void>(
-      future: _ensureProfileFuture,
-      builder: (BuildContext context, AsyncSnapshot<void> ensureSnapshot) {
-        if (ensureSnapshot.hasError) {
-          return const _DashboardStatusPanel(
-            icon: Icons.error_outline,
-            message: 'Could not initialize your Pluto Points.',
-          );
-        }
-
-        if (ensureSnapshot.connectionState == ConnectionState.waiting) {
-          return const _DashboardPanelSkeleton();
-        }
-
-        return StreamBuilder<UserProfile?>(
-          stream: _profileRepository.watchProfile(
-            uid: user.uid,
-            fallbackDisplayName: _displayNameForUser(user),
-          ),
-          builder:
-              (BuildContext context, AsyncSnapshot<UserProfile?> snapshot) {
-            if (snapshot.hasError) {
-              return const _DashboardStatusPanel(
-                icon: Icons.error_outline,
-                message: 'Could not load your Pluto Points.',
-              );
-            }
-
-            final UserProfile? profile = snapshot.data;
-            if (snapshot.connectionState == ConnectionState.waiting ||
-                profile == null) {
-              return const _DashboardPanelSkeleton();
-            }
-
-            return _DashboardPointsPanel(
-              profile: profile,
-              onBrowseRewards: () => context.go('/shop'),
-            );
-          },
-        );
+    return StreamBuilder<UserProfile?>(
+      stream: _feed.profile,
+      initialData: _feed.profile.latest,
+      builder: (BuildContext context, AsyncSnapshot<UserProfile?> snapshot) {
+        final UserProfile? profile = snapshot.data;
+        final Widget child = profile != null
+            ? _DashboardPointsPanel(
+                key: const ValueKey<String>('points'),
+                profile: profile,
+                onBrowseRewards: () => context.go('/shop'),
+              )
+            : snapshot.hasError
+                ? const _DashboardStatusPanel(
+                    key: ValueKey<String>('points-error'),
+                    icon: Icons.error_outline,
+                    message: 'Could not load your Pluto Points.',
+                  )
+                : const _DashboardPanelSkeleton(
+                    key: ValueKey<String>('points-loading'));
+        // Saved points show right away; live numbers count up in place.
+        return AnimatedSwitcher(duration: _motion(context, 280), child: child);
       },
     );
   }
@@ -284,11 +274,11 @@ class SignedInHomePage extends StatelessWidget {
 
   Widget _buildEventFlyer(CurrentEvent event, double size) {
     if (event.flyerImageUrl.isNotEmpty) {
-      return Image.network(
-        event.flyerImageUrl,
+      // Saved on the device (Android/iOS) so it paints instantly next time.
+      return _FadeInImage(
+        image: festivalImage(event.flyerImageUrl),
         width: size,
         height: size,
-        fit: BoxFit.cover,
       );
     }
     final Uint8List? flyerBytes = event.flyerBytes;
@@ -450,15 +440,29 @@ class SignedInHomePage extends StatelessWidget {
         ),
         const SizedBox(height: 14),
         StreamBuilder<List<CurrentEvent>>(
-          stream: _upcomingEvents,
+          stream: _feed.events,
+          initialData: _feed.events.latest,
           builder: (BuildContext context,
-              AsyncSnapshot<List<CurrentEvent>> snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const _DashboardEventSkeleton();
+              AsyncSnapshot<List<CurrentEvent>> snapshot) =>
+              AnimatedSwitcher(
+            duration: _motion(context, 280),
+            child: _eventsBody(context, snapshot),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _eventsBody(
+      BuildContext context, AsyncSnapshot<List<CurrentEvent>> snapshot) {
+            if (!snapshot.hasData && !snapshot.hasError) {
+              return const _DashboardEventSkeleton(
+                  key: ValueKey<String>('events-loading'));
             }
 
-            if (snapshot.hasError) {
+            if (!snapshot.hasData) {
               return const _DashboardStatusPanel(
+                key: ValueKey<String>('events-error'),
                 icon: Icons.event_busy_outlined,
                 message: 'Could not load upcoming events.',
                 minHeight: 130,
@@ -473,6 +477,7 @@ class SignedInHomePage extends StatelessWidget {
 
             if (otherEvents.isEmpty) {
               return const _DashboardEmptyState(
+                key: ValueKey<String>('events-empty'),
                 icon: Icons.nights_stay_outlined,
                 title: 'The next drop is being planned',
                 body:
@@ -481,6 +486,8 @@ class SignedInHomePage extends StatelessWidget {
             }
 
             return Column(
+              key: ValueKey<String>(
+                  otherEvents.map((CurrentEvent e) => e.id).join(',')),
               children: otherEvents
                   .map(
                     (CurrentEvent event) =>
@@ -488,10 +495,6 @@ class SignedInHomePage extends StatelessWidget {
                   )
                   .toList(),
             );
-          },
-        ),
-      ],
-    );
   }
 
   @override
@@ -556,7 +559,9 @@ class _FestivalCountdownPanelState extends State<_FestivalCountdownPanel> {
 
   late DateTime _now;
   Timer? _timer;
-  late final Future<String?> _eventHero = _loadEventHero();
+  /// Last hero URL shown here, so the art paints right away; the listing is
+  /// still checked in the background and a new image fades in.
+  late String? _heroUrl = cachedHomeHero(_festival.id);
 
   /// The hero image of the first linked event listing that has one.
   Future<String?> _loadEventHero() async {
@@ -585,6 +590,11 @@ class _FestivalCountdownPanelState extends State<_FestivalCountdownPanel> {
   @override
   void initState() {
     super.initState();
+    _loadEventHero().then((String? url) {
+      if (url == null) return;
+      rememberHomeHero(_festival.id, url);
+      if (mounted && url != _heroUrl) setState(() => _heroUrl = url);
+    });
     _now = DateTime.now();
     _timer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted) {
@@ -746,30 +756,18 @@ class _FestivalCountdownPanelState extends State<_FestivalCountdownPanel> {
         child: Icon(Icons.festival, size: 56, color: Color(0xCCF7F1FA)),
       ),
     );
-    final Widget hero = _festival.heroImageUrl.isEmpty
-        ? fallback
-        : Image.network(
-            _festival.heroImageUrl,
-            fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => fallback,
-          );
     // Prefer the hero image from the linked event listing, so the card
-    // matches the event page people bought from.
-    return FutureBuilder<String?>(
-      future: _eventHero,
-      builder: (BuildContext context, AsyncSnapshot<String?> snapshot) {
-        // Hold the plain backdrop until the listing loads, so the art doesn't
-        // swap from one image to another.
-        if (snapshot.connectionState != ConnectionState.done) return fallback;
-        final String? url = snapshot.data;
-        if (url == null) return hero;
-        return Image.network(
-          url,
-          fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => hero,
-        );
-      },
-    );
+    // matches the event page people bought from; else the hub's own art.
+    final String url = _heroUrl ?? _festival.heroImageUrl;
+    return Stack(fit: StackFit.expand, children: <Widget>[
+      fallback,
+      if (url.isNotEmpty)
+        _FadeInImage(
+          key: ValueKey<String>(url),
+          image: festivalImage(url),
+          fallback: fallback,
+        ),
+    ]);
   }
 
   @override
@@ -944,6 +942,7 @@ class _DashboardMeta extends StatelessWidget {
 
 class _DashboardPointsPanel extends StatelessWidget {
   const _DashboardPointsPanel({
+    super.key,
     required this.profile,
     required this.onBrowseRewards,
   });
@@ -1330,6 +1329,7 @@ class _DashboardPrepAction extends StatelessWidget {
 
 class _DashboardStatusPanel extends StatelessWidget {
   const _DashboardStatusPanel({
+    super.key,
     required this.icon,
     required this.message,
     this.minHeight = 310,
@@ -1372,7 +1372,7 @@ class _DashboardStatusPanel extends StatelessWidget {
 }
 
 class _DashboardPanelSkeleton extends StatelessWidget {
-  const _DashboardPanelSkeleton();
+  const _DashboardPanelSkeleton({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -1404,7 +1404,7 @@ class _DashboardPanelSkeleton extends StatelessWidget {
 }
 
 class _DashboardEventSkeleton extends StatelessWidget {
-  const _DashboardEventSkeleton();
+  const _DashboardEventSkeleton({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -1459,6 +1459,7 @@ class _SkeletonBlock extends StatelessWidget {
 
 class _DashboardEmptyState extends StatelessWidget {
   const _DashboardEmptyState({
+    super.key,
     required this.icon,
     required this.title,
     required this.body,
@@ -1511,6 +1512,46 @@ class _DashboardEmptyState extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// A network image saved on the device (Android/iOS; the browser caches it on
+/// the web) that fades in once decoded. A saved copy decodes almost at once.
+class _FadeInImage extends StatelessWidget {
+  const _FadeInImage({
+    super.key,
+    required this.image,
+    this.width,
+    this.height,
+    this.fallback,
+  });
+
+  final ImageProvider image;
+  final double? width;
+  final double? height;
+  final Widget? fallback;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool still = MediaQuery.disableAnimationsOf(context);
+    return Image(
+      image: image,
+      width: width,
+      height: height,
+      fit: BoxFit.cover,
+      gaplessPlayback: true,
+      errorBuilder: (_, __, ___) =>
+          fallback ?? SizedBox(width: width, height: height),
+      frameBuilder: (_, Widget child, int? frame, bool synchronous) {
+        if (synchronous || still) return child;
+        return AnimatedOpacity(
+          opacity: frame == null ? 0 : 1,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOut,
+          child: child,
+        );
+      },
     );
   }
 }

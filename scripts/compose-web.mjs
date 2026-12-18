@@ -36,6 +36,11 @@ await cp(
   resolve(root, "assets/experience/pluto-logo-public.webp"),
   resolve(dist, "assets/images/pluto-logo.webp"),
 );
+// PNG for email clients, which don't all show WebP.
+await cp(
+  resolve(root, "assets/experience/pluto-logo-email.png"),
+  resolve(dist, "assets/images/pluto-logo-email.png"),
+);
 await cp(
   resolve(root, "assets/events/Mana-Fest-2026-Flyer-half.webp"),
   resolve(dist, "assets/images/manafest-flyer.webp"),
