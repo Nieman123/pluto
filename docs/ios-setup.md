@@ -43,7 +43,11 @@ follow [the Windows-compatible setup guide](ios-testflight.md).
   these associations. Routes are restricted to `/app`, `/app/`,
   `/app/tickets`, and `/app/profile`; capability query/fragment values are
   preserved by the shared native router.
-- `iOS validation` PR workflow: macOS simulator compilation for both flavors.
+- `iOS validation` workflow: macOS simulator compilation of the staging flavor
+  on pushes to `main` that touch app code. It no longer runs on pull requests
+  (macOS minutes cost 10x on a private repo). For a branch or production check,
+  run it from Actions > iOS validation > Run workflow and pick the branch and
+  flavor (staging, production or both).
   These simulator artifacts cannot be installed on an iPhone or uploaded to
   App Store Connect and contain no signing credentials.
 
