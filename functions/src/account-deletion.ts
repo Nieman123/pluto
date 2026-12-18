@@ -85,7 +85,9 @@ export class AccountDeletion {
           // Ticket credit and finished plans keep amounts for accounting, never contact details.
           for (const name of ['ticketingPlans', 'ticketingCredits']) {
             const rows = await this.db.collection(name).where('ownerUid', '==', uid).get();
-            for (const row of rows.docs) await row.ref.update({ ownerUid: `deleted_${hash(uid)}`, email: '', name: 'Deleted account', accountDeletedAt: Date.now() });
+            for (const row of rows.docs) await row.ref.update({ ownerUid: `deleted_${hash(uid)}`, email: '', name: 'Deleted account', accountDeletedAt: Date.now(),
+              // Payment plan consent keeps the agreement time and terms, but not the network details.
+              ...(name === 'ticketingPlans' && row.data().consent ? { 'consent.ip': '', 'consent.forwardedFor': '', 'consent.userAgent': '' } : {}) });
           }
           await deleteFestivalUserData(this.db, uid);
           await deletePushTokens(this.db, uid);
