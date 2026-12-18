@@ -459,8 +459,11 @@ export class Plans extends Communications {
     await this.db.runTransaction(async tx => {
       const ref = this.plan(planId), plan = (await tx.get(ref)).data() as Plan, now = Date.now();
       if (!plan || !planLiveStatuses.includes(plan.status) || ((plan as any).chargeLeaseId && (plan as any).chargeLeaseId !== leaseId)) return;
-      const failedAt = plan.failedAt || now, failures = (plan.failures || 0) + 1, graceEndsAt = failedAt + planGraceDays * day;
-      const retry = nextRetryAt(failedAt, failures - 1);
+      const failedAt = plan.failedAt || now, failures = (plan.failures || 0) + 1;
+      // Never pull the deadline earlier than staff set it (Give more time, or resuming a paused late plan).
+      const graceEndsAt = Math.max(plan.graceEndsAt || 0, failedAt + planGraceDays * day);
+      // A retry date that already passed (after a resume or extension) waits a day instead of charging again right away.
+      const planned = nextRetryAt(failedAt, failures - 1), retry = planned !== null && planned <= now ? now + day : planned;
       // A charge already in flight when staff paused the plan: record it, but keep the clock stopped.
       const paused = !!plan.pausedAt;
       tx.update(ref, { status: 'past-due', failedAt, graceEndsAt: paused ? null : graceEndsAt, failures, lastFailure: text(reason.slice(0, 300), 'reason', 300), lastFailedIntentId: intentId || '',
@@ -518,9 +521,14 @@ export class Plans extends Communications {
     await this.plan(planId).update({ manualSessions: FieldValue.arrayUnion({ id: session.id, kind: action, until }) });
     return { url: session.url };
   }
-  async cancelByBuyer(planId: string, actor: DecodedIdToken | null) {
+  /**
+   * checkoutOnly is what the event page sends when its reservation closes (timer or Close button).
+   * It only ever closes an unpaid checkout: a plan whose deposit went through is never cancelled by it.
+   */
+  async cancelByBuyer(planId: string, actor: DecodedIdToken | null, checkoutOnly = false) {
     const plan = await this.ownedPlan(planId, actor);
     if (planOpenStatuses.includes(plan.status)) { await this.closePlanCheckout(planId); return { status: (await this.plan(planId).get()).data()!.status }; }
+    if (checkoutOnly) return { status: plan.status };
     return this.cancelToCredit(planId, 'Cancelled by the buyer.');
   }
   async closePlanCheckout(planId: string) {
@@ -615,9 +623,14 @@ export class Plans extends Communications {
       if (Array.isArray(current.planAllocations)) return current.planAllocations;
       const plan = (await tx.get(this.plan(planId))).data() as Plan;
       let left = refund.amount;
+      // Only the ticket part of each payment is refundable here: the plan fee is kept, and any
+      // overpayment (newest payments first) was already returned as credit at payoff.
+      let overpaid = plan.overpaid || 0;
       const rows: { paymentIntentId: string; amount: number; credit?: boolean }[] = [];
       for (const payment of [...plan.payments].reverse()) {
-        const take = Math.min(payment.amount - (payment.refunded || 0), left);
+        let refundable = Math.max(0, payment.toward - (payment.refunded || 0));
+        const skip = Math.min(overpaid, refundable); refundable -= skip; overpaid -= skip;
+        const take = Math.min(refundable, left);
         if (take > 0) { rows.push({ paymentIntentId: payment.id, amount: take }); left -= take; }
         if (left <= 0) break;
       }
@@ -818,7 +831,7 @@ export class Plans extends Communications {
     const docs = (await this.db.collection('ticketingPlans').where('eventId', '==', eventId).get()).docs
       .filter(doc => doc.data().kind === 'installments' && !['provisioning', 'open', 'expired'].includes(doc.data().status));
     const plans = docs.map(doc => { const plan = doc.data() as Plan; return { ...this.publicPlan(doc.id, plan), name: plan.name, email: plan.email, failures: plan.failures || 0, reviewReason: plan.reviewReason || '',
-      pausedAt: plan.pausedAt || null, pauseNote: plan.pauseNote || '', agreedAt: plan.consent?.agreedAt || null, termsVersion: plan.consent?.termsVersion || '' }; })
+      pausedAt: plan.pausedAt || null, pauseNote: plan.pauseNote || '', agreedAt: plan.consent?.agreedAt || null, termsVersion: plan.consent?.termsVersion || '', cancelReason: plan.cancelReason || '' }; })
       .sort((a, b) => b.createdAt - a.createdAt);
     const live = plans.filter(p => planLiveStatuses.includes(p.status));
     const event = (await this.event(eventId).get()).data();

@@ -204,8 +204,8 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
       });
 
   Future<void> _cancelPlan(Map<String, dynamic> plan) async {
-    final num credit = (plan['paid'] as num? ?? 0) -
-        (plan['feeAmount'] as num? ?? 0) +
+    // 'paid' already excludes the plan fee.
+    final num credit = (plan['paid'] as num? ?? 0) +
         (plan['creditApplied'] as num? ?? 0);
     final bool? confirmed = await showDialog<bool>(
         context: context,

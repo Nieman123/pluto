@@ -246,7 +246,7 @@ export function initCheckout() {
     closing = true;
     checkout?.destroy(); checkout = null; clearInterval(countdown);
     try {
-      const closed = request.checkoutKind === 'plan' ? await api('plan/cancel', { planId: orderId, eventId: config.eventId }) : await api('cancel', { orderId, accessKey: request.accessKey });
+      const closed = request.checkoutKind === 'plan' ? await api('plan/cancel', { planId: orderId, eventId: config.eventId, checkoutOnly: true }) : await api('cancel', { orderId, accessKey: request.accessKey });
       if (frozen !== request) return;
       clearSavedCart();
       if (request.checkoutKind === 'plan' && closed.status !== 'expired') openPlan({ planId: orderId });
