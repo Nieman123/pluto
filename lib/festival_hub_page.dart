@@ -567,8 +567,18 @@ class _FestivalHubState extends State<_FestivalHub> {
               plutoScrollBottomInset(context, 24),
             ),
             children: <Widget>[
-              PlutoEntrance(child: _buildHeader(context)),
-              const SizedBox(height: 16),
+              // The festival card is the overview's; sections get the room.
+              AnimatedSize(
+                duration: _motion(context, 260),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: section == _HubSection.overview
+                    ? Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: PlutoEntrance(child: _buildHeader(context)),
+                      )
+                    : const SizedBox(width: double.infinity),
+              ),
               // Sections open from the overview's buttons; inside one, a
               // single way back keeps the page uncluttered.
               AnimatedSwitcher(
