@@ -199,3 +199,5 @@ html{scroll-padding-top:100px}.native-event.checkout-active .native-hero,.native
 .plan-row-alert { color: #ffb4ab; }
 .plan-cancelled-notice { padding: 16px 20px; margin: 16px 0; border: 1px solid #ffb4ab66; border-radius: 14px; background: #ffb4ab14; }
 .plan-cancelled-notice p { margin: 0 0 12px; }
+.ticketing-console #ticket-credit-admin { margin-top: 36px; padding-top: 24px; border-top: 1px solid #ffffff20; }
+.credit-issue { margin-top: 16px; }

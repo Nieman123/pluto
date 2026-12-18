@@ -1,6 +1,6 @@
 import Stripe from 'stripe';
 import { randomUUID } from 'node:crypto';
-import { type DecodedIdToken } from 'firebase-admin/auth';
+import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { FieldValue, type Transaction } from 'firebase-admin/firestore';
 import { warn as logWarning } from 'firebase-functions/logger';
 import { Communications } from './communications';
@@ -37,7 +37,7 @@ export interface Plan {
   feeAmount: number; dueToday: number; schedule: PlanEntry[]; payments: PlanPayment[]; paidAmount: number; feePaid: number;
   status: string; providerState: string; sessionId?: string; clientSecret?: string | null; createdAt: number; expiresAt: number;
   planned: boolean; nativeApp?: boolean;
-  customerId?: string; paymentMethodId?: string; card?: { brand: string; last4: string } | null; billingAddress?: Order['taxCustomerAddress'];
+  customerId?: string; paymentMethodId?: string; card?: { brand: string; last4: string; expMonth?: number | null; expYear?: number | null } | null; cardCheckAt?: number | null; cardWarnedFor?: string; billingAddress?: Order['taxCustomerAddress'];
   nextChargeAt?: number | null; remindAt?: number | null; remindedFor?: number; failedAt?: number | null; graceEndsAt?: number | null; failures?: number;
   lastFailure?: string; chargeLeaseUntil?: number; pendingAttempt?: { key: string; at: number; index: number } | null;
   manualSessions?: { id: string; kind: 'due' | 'balance' | 'card'; until: number }[];
@@ -46,6 +46,19 @@ export interface Plan {
   orderId?: string; creditId?: string; cancelledAt?: number; cancelReason?: string; reviewReason?: string; disputeId?: string; overpaid?: number;
 }
 
+/** End of the card's expiry month in UTC (cards work through the last day of that month). */
+export const cardExpiresAt = (card: { expMonth?: number | null; expYear?: number | null } | null | undefined) =>
+  card?.expMonth && card?.expYear ? Date.UTC(card.expYear, card.expMonth, 1) - 1 : null;
+/** When to check whether a newly saved card will expire before the plan ends: 30 days before it expires, never sooner than tomorrow. */
+const cardCheckAt = (card: { exp_month?: number | null; exp_year?: number | null } | null | undefined, now: number) => {
+  const expires = cardExpiresAt(card ? { expMonth: card.exp_month, expYear: card.exp_year } : null);
+  return expires === null ? null : Math.max(now + day, expires - 30 * day);
+};
+/** Credit expiry reminders go out 30 days and 7 days before it expires. */
+export const creditRemindAt = (expiresAt: number, now: number) => {
+  for (const lead of [30, 7]) if (expiresAt - lead * day > now) return expiresAt - lead * day;
+  return null;
+};
 const money = (cents: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'usd' }).format(cents / 100);
 function dateLabel(at: number, timezone: string) {
   try { return new Intl.DateTimeFormat('en-US', { timeZone: timezone, month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(at)); }
@@ -102,10 +115,10 @@ export class Plans extends Communications {
       credits: active.sort((a, b) => a.row.expiresAt - b.row.expiresAt).map(r => ({ id: r.row.id, amount: r.data.amount, remaining: r.row.remaining, held: r.row.held,
         expiresAt: r.row.expiresAt, source: r.data.sourceLabel || 'Pluto ticket credit' })) };
   }
-  protected issueCredit(tx: Transaction, creditId: string, input: { ownerUid: string; email: string; name: string; amount: number; sourceLabel: string; planId?: string; orderId?: string; eventId: string }) {
-    const now = Date.now();
+  protected issueCredit(tx: Transaction, creditId: string, input: { ownerUid: string; email: string; name: string; amount: number; sourceLabel: string; planId?: string; orderId?: string; eventId: string; lifetimeMs?: number; issuedBy?: string; note?: string }) {
+    const now = Date.now(), expiresAt = now + (input.lifetimeMs ?? creditLifetimeMs);
     tx.create(this.credit(creditId), { ownerUid: input.ownerUid, email: input.email, name: input.name, amount: input.amount, remaining: input.amount, held: 0,
-      expiresAt: now + creditLifetimeMs, createdAt: now, sourceLabel: input.sourceLabel, planId: input.planId || '', orderId: input.orderId || '', eventId: input.eventId,
+      expiresAt, remindAt: creditRemindAt(expiresAt, now), createdAt: now, ...(input.issuedBy ? { issuedBy: input.issuedBy, note: input.note || '' } : {}), sourceLabel: input.sourceLabel, planId: input.planId || '', orderId: input.orderId || '', eventId: input.eventId,
       livemode: isLive(), uses: [] });
   }
 
@@ -313,7 +326,7 @@ export class Plans extends Communications {
     await this.db.runTransaction(async tx => {
       const ref = this.plan(planId), plan = (await tx.get(ref)).data() as Plan;
       if (!plan || terminal.includes(plan.status)) return;
-      tx.update(ref, { paymentMethodId: method.id, card: method.card ? { brand: method.card.brand, last4: method.card.last4 } : null,
+      tx.update(ref, { paymentMethodId: method.id, card: method.card ? { brand: method.card.brand, last4: method.card.last4, expMonth: method.card.exp_month ?? null, expYear: method.card.exp_year ?? null } : null, cardCheckAt: cardCheckAt(method.card, Date.now()),
         ...(retryNow && plan.status === 'past-due' ? { nextChargeAt: Date.now() } : {}) });
     });
   }
@@ -348,7 +361,7 @@ export class Plans extends Communications {
       const nextDue = plan.schedule[0]?.dueAt ?? null;
       tx.update(ref, { status: done ? 'paying-off' : 'active', clientSecret: null, creditSettled: true, activatedAt: Date.now(),
         payments: intent ? [{ id: intent.id, kind: 'deposit', amount: intent.amount_received, toward, fee, at: Date.now() }] : [], paidAmount: toward, feePaid: fee,
-        ...(method ? { paymentMethodId: method.id, card: method.card ? { brand: method.card.brand, last4: method.card.last4 } : null } : {}),
+        ...(method ? { paymentMethodId: method.id, card: method.card ? { brand: method.card.brand, last4: method.card.last4, expMonth: method.card.exp_month ?? null, expYear: method.card.exp_year ?? null } : null, cardCheckAt: cardCheckAt(method.card, Date.now()) } : {}),
         ...(address ? { billingAddress: { country: address.country || '', state: address.state || '', postal_code: address.postal_code || '', line1: address.line1 || '', city: address.city || '' } } : {}),
         nextChargeAt: done ? null : nextDue, remindAt: done || nextDue === null ? null : nextDue - planReminderDays * day });
       if (!done) this.queuePlanEmail(tx, planId, 'plan-started', plan, { note: this.scheduleNote({ ...plan, paidAmount: toward }) });
@@ -687,6 +700,7 @@ export class Plans extends Communications {
     const open = !['won', 'warning_closed'].includes(dispute.status);
     const plan = (await this.plan(planId).get()).data() as Plan;
     await this.plan(planId).update({ disputeId: open ? dispute.id : '', reviewReason: open ? 'A plan payment is disputed. Review before issuing or using tickets.' : '' });
+    if (open) await this.stageDisputeEvidence(planId, dispute).catch(error => logWarning('Dispute evidence could not be staged', { event: 'ticketing-plan-dispute-evidence', recordId: planId, message: error instanceof Error ? error.message : '' }));
     if (plan.orderId) await this.order(plan.orderId).update({ financialBlocked: open, financialReviewReason: open ? 'A payment plan payment is disputed.' : '', disputeId: open ? dispute.id : '', disputeStatus: dispute.status });
   }
 
@@ -759,9 +773,45 @@ export class Plans extends Communications {
         if (plan.remindedFor !== entry.dueAt) this.queuePlanEmail(tx, doc.id, 'plan-reminder', plan, { amount: entry.amount - entry.paid, note: `${money(entry.amount - entry.paid)} will be charged to your ${plan.card ? `${plan.card.brand} ending ${plan.card.last4}` : 'saved card'} on ${dateLabel(entry.dueAt, plan.timezone)}. ${this.scheduleNote(plan)}` }, String(entry.dueAt));
       });
     });
+    const [cardChecks, disputeSubmits, creditReminders] = await Promise.all([
+      plans.where('cardCheckAt', '<=', now).orderBy('cardCheckAt').limit(50).get(),
+      plans.where('disputeSubmitAt', '<=', now).orderBy('disputeSubmitAt').limit(20).get(),
+      this.db.collection('ticketingCredits').where('remindAt', '<=', now).orderBy('remindAt').limit(100).get(),
+    ]);
+    // Warn once per card when it expires before the last unpaid payment.
+    await run(cardChecks.docs, async doc => {
+      await this.db.runTransaction(async tx => {
+        const plan = (await tx.get(doc.ref)).data() as Plan;
+        if (!plan.cardCheckAt || plan.cardCheckAt > Date.now()) return;
+        const expires = cardExpiresAt(plan.card), unpaid = plan.schedule.filter(entry => entry.paid < entry.amount);
+        const lastDue = unpaid.length ? Math.max(...unpaid.map(entry => entry.dueAt)) : 0;
+        const warn = planLiveStatuses.includes(plan.status) && !plan.pausedAt && expires !== null && lastDue > expires && plan.cardWarnedFor !== plan.paymentMethodId;
+        tx.update(doc.ref, { cardCheckAt: null, ...(warn ? { cardWarnedFor: plan.paymentMethodId || '' } : {}) });
+        if (warn) this.queuePlanEmail(tx, doc.id, 'plan-card-expiring', plan, { note: `Card on file: ${plan.card!.brand} ending ${plan.card!.last4}, expires ${String(plan.card!.expMonth).padStart(2, '0')}/${plan.card!.expYear}. Last payment due ${dateLabel(lastDue, plan.timezone)}.` }, plan.paymentMethodId || 'card');
+      });
+    });
+    await run(disputeSubmits.docs, doc => this.submitDisputeEvidence(doc.id));
+    await run(creditReminders.docs, async doc => {
+      await this.db.runTransaction(async tx => {
+        const credit = (await tx.get(doc.ref)).data(), now = Date.now();
+        if (!credit?.remindAt || credit.remindAt > now) return;
+        const left = (credit.remaining || 0) - (credit.held || 0), next = creditRemindAt(credit.expiresAt, now);
+        tx.update(doc.ref, { remindAt: next, lastRemindedAt: now });
+        if (left > 0 && credit.expiresAt > now && credit.livemode === isLive() && credit.email) this.queueCreditEmail(tx, doc.id, { ...credit as any, remaining: left }, String(Math.round((credit.expiresAt - now) / day) > 10 ? 30 : 7));
+      });
+    });
     return summary;
   }
 
+  /** Sales totals plus money on payment plans, which only counts as a sale at payoff. */
+  async staffPerformance(eventId: string, uid: string) {
+    const base = await super.staffPerformance(eventId, uid);
+    const docs = (await this.db.collection('ticketingPlans').where('eventId', '==', eventId).get()).docs.map(doc => doc.data() as Plan)
+      .filter(plan => plan.kind === 'installments' && [...planLiveStatuses, 'paying-off'].includes(plan.status));
+    const fees = docs.reduce((n, plan) => n + (plan.feePaid || 0), 0);
+    return { ...base, plans: { open: docs.length, collected: docs.reduce((n, plan) => n + plan.paidAmount, 0), fees,
+      scheduled: docs.reduce((n, plan) => n + planOutstanding(plan), 0), tickets: docs.reduce((n, plan) => n + plan.units.length, 0) } };
+  }
   /** Staff list of plans for one event. */
   async staffPlans(eventId: string, uid: string) {
     await this.role(uid, eventId, ['manager', 'refund', 'support']);
@@ -858,6 +908,95 @@ export class Plans extends Communications {
       refunded++;
     }
     return { refunded };
+  }
+
+  // ---------- Ticket credit (admin) ----------
+  private async creditOwner(rawEmail: unknown) {
+    const email = text(rawEmail, 'email', 254).trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) fail('Enter the buyer’s account email.');
+    try { const user = await getAuth().getUserByEmail(email); return { uid: user.uid, email, name: user.displayName || '' }; }
+    catch { return fail('No Pluto account uses that email. Credit can only go to a signed-up account.', 404); }
+  }
+  async staffCredits(rawEmail: unknown, uid: string) {
+    await this.admin(uid);
+    const owner = await this.creditOwner(rawEmail), rows = await this.creditRows(owner.uid), now = Date.now();
+    return { email: owner.email, name: owner.name, available: availableCredit(rows.map(r => r.row), now),
+      credits: rows.sort((a, b) => b.data.createdAt - a.data.createdAt).map(r => ({ id: r.row.id, amount: r.data.amount, remaining: r.row.remaining, held: r.row.held, expiresAt: r.row.expiresAt,
+        expired: r.row.expiresAt <= now, source: r.data.sourceLabel || 'Pluto ticket credit', createdAt: r.data.createdAt, note: r.data.note || '', uses: (r.data.uses || []).length })) };
+  }
+  async staffIssueCredit(raw: any, uid: string) {
+    await this.admin(uid);
+    const owner = await this.creditOwner(raw.email), amount = Math.round(Number(raw.amount));
+    if (!Number.isSafeInteger(amount) || amount < 100 || amount > 500000) fail('Enter a credit amount between $1 and $5,000.');
+    const months = Number(raw.months ?? 12); if (!Number.isSafeInteger(months) || months < 1 || months > 24) fail('Choose 1 to 24 months.');
+    const note = text(raw.note, 'reason', 500, true), creditId = `staff_${hash(`${owner.uid}:${receipt(raw.requestKey)}`).slice(0, 40)}`;
+    await this.db.runTransaction(async tx => {
+      if ((await tx.get(this.credit(creditId))).exists) return;
+      this.issueCredit(tx, creditId, { ownerUid: owner.uid, email: owner.email, name: owner.name, amount, sourceLabel: 'Pluto goodwill credit', eventId: '', lifetimeMs: months * 30.4375 * day, issuedBy: uid, note });
+      tx.create(this.db.collection('ticketingCreditAudit').doc(), { action: 'credit-issued', creditId, ownerUid: owner.uid, amount, months, note, uid, at: Date.now() });
+    });
+    return this.staffCredits(owner.email, uid);
+  }
+  async staffExtendCredit(rawCreditId: unknown, rawDays: unknown, uid: string) {
+    await this.admin(uid);
+    const creditId = text(rawCreditId, 'credit', 120), days = Number(rawDays);
+    if (!Number.isSafeInteger(days) || days < 1 || days > 365) fail('Choose 1 to 365 extra days.');
+    const email = await this.db.runTransaction(async tx => {
+      const ref = this.credit(creditId), credit = (await tx.get(ref)).data();
+      if (!credit) fail('Credit not found.', 404);
+      if ((credit.remaining || 0) <= 0) fail('This credit has been used up.', 409);
+      const now = Date.now(), expiresAt = Math.max(credit.expiresAt, now) + days * day;
+      tx.update(ref, { expiresAt, remindAt: creditRemindAt(expiresAt, now) });
+      tx.create(this.db.collection('ticketingCreditAudit').doc(), { action: 'credit-extended', creditId, ownerUid: credit.ownerUid, days, from: credit.expiresAt, to: expiresAt, uid, at: now });
+      return credit.email as string;
+    });
+    return this.staffCredits(email, uid);
+  }
+  protected queueCreditEmail(tx: Transaction, creditId: string, credit: { email: string; remaining: number; expiresAt: number; eventId?: string }, suffix: string) {
+    const config = deploymentConfig(), expires = new Date(credit.expiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' });
+    const payload = { from: process.env.TICKETING_EMAIL_FROM || 'Pluto Events <tickets@pluto.events>', to: [credit.email],
+      ...renderTicketingEmail({ kind: 'credit-expiring', order: { eventTitle: 'Pluto', total: credit.remaining, currency: 'usd', units: [] }, orderId: '', actionUrl: `${config.baseUrl}/events`,
+        baseUrl: config.baseUrl, amount: credit.remaining, note: `Expires ${expires}.`, staging: config.environment === 'staging' }) };
+    const jobId = `credit-expiring_${hash(`${creditId}:${suffix}`).slice(0, 40)}`;
+    tx.set(this.db.collection('ticketingEmailJobs').doc(jobId), { type: 'credit-expiring', creditId, to: credit.email, eventId: credit.eventId || '', status: 'pending', createdAt: Date.now(), attempts: 0, emailPayload: payload });
+  }
+
+  // ---------- Disputes ----------
+  /** Text evidence for a disputed plan payment, built from what the buyer agreed to and what they were sent. */
+  private disputeEvidence(planId: string, plan: Plan): Stripe.DisputeUpdateParams.Evidence {
+    const consent = plan.consent, date = (ms: number) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: plan.timezone || 'America/New_York' });
+    const address = plan.billingAddress ? [plan.billingAddress.line1, plan.billingAddress.city, plan.billingAddress.state, plan.billingAddress.postal_code, plan.billingAddress.country].filter(Boolean).join(', ') : '';
+    const clientIp = (consent?.forwardedFor || '').split(',')[0].trim() || consent?.ip || '';
+    const terms = `Pluto payment plan terms (version ${consent?.termsVersion || 'n/a'}), shown at checkout and at ${baseUrl()}/terms#payment-plans: the buyer pays a deposit and a non-refundable plan fee, then the saved card is charged automatically on the dates shown. A reminder email is sent before each charge. The buyer can pay early, change the card or cancel at any time in the Pluto app. If a payment is not made within 10 days of a failed charge, the plan is cancelled and the amount paid toward tickets becomes Pluto ticket credit valid for 12 months. Tickets are issued once the plan is paid in full.`;
+    const lines = [
+      `Layaway payment plan ${planId} for ${plan.eventTitle} (${plan.units.length} ticket${plan.units.length === 1 ? '' : 's'}, ${money(plan.total)} total, plan fee ${money(plan.feeAmount)}).`,
+      consent ? `On ${new Date(consent.agreedAt).toISOString()} the buyer, signed in to their Pluto account (${plan.email}), ticked the box "I agree to the payment plan terms: my saved card is charged automatically on the dates above" on the ${consent.platform === 'app' ? 'Pluto app' : 'pluto.events'} checkout. IP address: ${clientIp || 'not recorded'}. Device: ${consent.userAgent || 'not recorded'}.` : '',
+      consent ? `Schedule shown before agreeing: ${money(consent.dueToday)} today, then ${consent.scheduleShown.map(entry => `${money(entry.amount)} on ${date(entry.dueAt)}`).join(', ')}.` : '',
+      `Payments received: ${plan.payments.map(payment => `${money(payment.amount)} on ${date(payment.at)} (${payment.kind})`).join(', ') || 'none'}.`,
+      `The buyer received a confirmation email at sign-up, a reminder email before each automatic charge, and a receipt after each payment. Plan holders also get access to the festival section of the Pluto app while the plan is active.`,
+    ].filter(Boolean);
+    return { customer_name: plan.name, customer_email_address: plan.email, ...(clientIp ? { customer_purchase_ip: clientIp } : {}), ...(address ? { billing_address: address } : {}),
+      product_description: `Admission tickets to ${plan.eventTitle} (${date(Date.parse(plan.startAt))}), purchased on a Pluto layaway payment plan.`, service_date: date(Date.parse(plan.startAt)),
+      cancellation_policy_disclosure: terms, refund_policy_disclosure: terms, uncategorized_text: lines.join('\n\n') };
+  }
+  /** Stage evidence on a new dispute, then submit it automatically two days before Stripe's deadline unless staff already did. */
+  private async stageDisputeEvidence(planId: string, dispute: Stripe.Dispute) {
+    if (!['needs_response', 'warning_needs_response'].includes(dispute.status)) return;
+    const plan = (await this.plan(planId).get()).data() as Plan;
+    if ((plan as any).disputeEvidenceFor === dispute.id) return;
+    await this.stripe().disputes.update(dispute.id, { evidence: this.disputeEvidence(planId, plan), submit: false, metadata: { pluto_plan_id: planId } });
+    const dueBy = (dispute.evidence_details?.due_by || 0) * 1000;
+    await this.plan(planId).update({ disputeEvidenceFor: dispute.id, disputeEvidenceStagedAt: Date.now(), disputeSubmitAt: dueBy ? Math.max(Date.now() + 60000, dueBy - 2 * day) : Date.now() + 5 * day });
+  }
+  private async submitDisputeEvidence(planId: string) {
+    const plan = (await this.plan(planId).get()).data() as Plan & { disputeEvidenceFor?: string };
+    if (!plan.disputeEvidenceFor) { await this.plan(planId).update({ disputeSubmitAt: null }); return; }
+    const dispute = await this.stripe().disputes.retrieve(plan.disputeEvidenceFor);
+    if (['needs_response', 'warning_needs_response'].includes(dispute.status) && !(dispute.evidence_details?.submission_count)) {
+      await this.stripe().disputes.update(dispute.id, { submit: true });
+      await this.event(plan.eventId).collection('audit').add({ action: 'plan-dispute-evidence-submitted', planId, disputeId: dispute.id, uid: 'system', at: Date.now() });
+    }
+    await this.plan(planId).update({ disputeSubmitAt: null, disputeEvidenceSubmittedAt: Date.now() });
   }
 
   // ---------- Email ----------
