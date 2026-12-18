@@ -63,9 +63,13 @@ export async function loadContext(db: Firestore, festivalId: string, now = Date.
   return { ref, festival, context };
 }
 
-async function setChangeAudience(db: Firestore, setIds: string[]) {
+/** Same audience as festivalSetChangePushWorker: people who starred each set in this festival. */
+async function setChangeAudience(db: Firestore, festivalId: string, setIds: string[]) {
   let total = 0;
-  for (const id of setIds) total += (await db.collection(festivalFavoritesCollection).where('setIds', 'array-contains', id).count().get()).data().count;
+  for (const id of setIds) {
+    const rows = await db.collection(festivalFavoritesCollection).where('setIds', 'array-contains', id).get();
+    total += rows.docs.filter(row => row.data().festivalId === festivalId).length;
+  }
   return total;
 }
 
@@ -80,7 +84,7 @@ export async function previewEdit(db: Firestore, actor: Actor, festival: string,
   try { plan = planChanges(requested, context); } catch (error) { if (error instanceof PlanError) fail(error.message); throw error; }
   const notices: string[] = [];
   if (context.festivalLive && plan.movedPublishedSetIds.length) {
-    const count = await setChangeAudience(db, plan.movedPublishedSetIds);
+    const count = await setChangeAudience(db, festivalDoc.id, plan.movedPublishedSetIds);
     notices.push(count ? `PUSH: ${count} "time/stage change" notification(s) go to people who starred the ${plan.movedPublishedSetIds.length} moved set(s).` : 'PUSH: none (nobody starred the moved sets).');
   } else if (plan.movedPublishedSetIds.length) notices.push('PUSH: none (festival is not live, so moved sets stay quiet).');
   if (plan.pushUpdates) {

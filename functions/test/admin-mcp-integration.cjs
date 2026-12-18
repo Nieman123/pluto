@@ -68,6 +68,8 @@ test.before(async () => {
   await ref.collection('sets').doc('s1').set({ title: 'Sunset Collective', artistIds: ['a1'], stageId: 'main', startAt: at('2027-05-22 21:00'), endAt: at('2027-05-22 22:30'), notes: '', isPublished: true, createdAt: 1 });
   await ref.collection('sets').doc('s2').set({ title: 'Moss', artistIds: [], stageId: 'forest', startAt: at('2027-05-22 20:00'), endAt: at('2027-05-22 21:00'), notes: '', isPublished: true });
   await db.collection('festivalFavorites').doc(`${fid}_fan`).set({ festivalId: fid, uid: 'fan', setIds: ['s1'] });
+  // Another festival's favorites with the same set id must not be counted.
+  await db.collection('festivalFavorites').doc(`other-${run}_fan`).set({ festivalId: `other-${run}`, uid: 'fan', setIds: ['s1'] });
   await db.collection('festivalAccess').doc(`${fid}_fan`).set({ festivalId: fid, uid: 'fan' });
   await db.collection('ticketingEvents').doc(`ev-${run}`).set({ status: 'published', draft: { title: 'Manafest 2027', startAt: '2027-05-21T16:00:00.000Z', offers: [{ name: 'GA', unitAmount: 15000, active: true, pools: { ga: 1 } }] } });
   await db.collection('ticketingEvents').doc(`ev-${run}`).collection('pools').doc('ga').set({ name: 'General admission', capacity: 500, sold: 320, held: 5 });
