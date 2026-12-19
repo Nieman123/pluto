@@ -28,7 +28,7 @@ export interface PaymentPlanSettings {
 }
 
 export const defaultPaymentPlan: PaymentPlanSettings = {
-  enabled: false, depositAmount: 5000, feeAmount: 1000, maxTickets: 4, capacityPercent: 30, minimumTotal: 10000,
+  enabled: false, depositAmount: 5000, feeAmount: 1000, maxTickets: 10, capacityPercent: 30, minimumTotal: 10000,
   cadences: [...planCadences], signupEndsAt: '', finalDueAt: '',
 };
 
