@@ -25,7 +25,8 @@ test('installments split evenly with leftover cents first and quotes add up', ()
   assert.throws(() => planQuote({ settings, startAt, total: 9999, ticketCount: 1, credit: 0, cadence: 'monthly', now }), /orders of \$100 or more/);
   assert.ok(planQuote({ settings, startAt, total: 10000, ticketCount: 1, credit: 0, cadence: 'monthly', now }).installments.length > 0, 'the minimum itself qualifies');
   assert.throws(() => planQuote({ settings: { ...settings, minimumTotal: 0 }, startAt, total: 4000, ticketCount: 1, credit: 0, cadence: 'monthly', now }), /pay in full/);
-  assert.throws(() => planQuote({ settings, startAt, total: 30000, ticketCount: 5, credit: 0, cadence: 'monthly', now }), /limited to 4/);
+  assert.throws(() => planQuote({ settings, startAt, total: 30000, ticketCount: 11, credit: 0, cadence: 'monthly', now }), /limited to 10/);
+  assert.equal(settings.maxTickets, 10, 'plans allow up to 10 tickets by default');
   assert.throws(() => planQuote({ settings: { ...settings, enabled: false }, startAt, total: 30000, ticketCount: 1, credit: 0, cadence: 'monthly', now }), /not offered/);
 });
 
