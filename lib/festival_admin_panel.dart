@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 
 import 'manafest_content.dart';
 import 'public_media_repository.dart';
+import 'src/admin/admin_ui.dart';
 import 'src/festival/festival_demo_content.dart';
 import 'src/festival/festival_map.dart';
 import 'src/festival/festival_models.dart';
@@ -60,66 +61,148 @@ class _FestivalAdminPanelState extends State<FestivalAdminPanel> {
           if (f.id == _selectedId) selected = f;
         }
         selected ??= festivals.isEmpty ? null : festivals.first;
+        final Festival? current = selected;
+        if (current == null) {
+          return AdminSplitView(
+            header: AdminPageHeader(
+              title: 'Festivals',
+              onBack: () => context.go('/admin'),
+            ),
+            list: AdminEmptyState(
+              icon: Icons.festival,
+              title: 'No festivals yet',
+              body:
+                  'Create one, link it to its Event Studio event, then add the lineup and schedule.',
+              action: FilledButton.icon(
+                onPressed: _createFestival,
+                icon: const Icon(Icons.add),
+                label: const Text('New festival'),
+              ),
+            ),
+          );
+        }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: Wrap(
-                spacing: 12,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: <Widget>[
-                  if (festivals.isNotEmpty)
-                    DropdownButton<String>(
-                      value: selected!.id,
-                      items: <DropdownMenuItem<String>>[
-                        for (final Festival f in festivals)
-                          DropdownMenuItem<String>(
-                            value: f.id,
-                            child: Text('${f.name} (${f.status.name})'),
-                          ),
-                      ],
-                      onChanged: (String? id) =>
+            _AdminColumn(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: AdminPageHeader(
+                title: current.name,
+                onBack: () => context.go('/admin'),
+                actions: <Widget>[
+                  OutlinedButton.icon(
+                    onPressed: () => context.go('/festival/${current.slug}'),
+                    icon: const Icon(Icons.visibility_outlined),
+                    label: const Text('Open hub'),
+                  ),
+                  if (festivals.length > 1)
+                    PopupMenuButton<String>(
+                      tooltip: 'Switch festival',
+                      onSelected: (String id) =>
                           setState(() => _selectedId = id),
+                      itemBuilder: (BuildContext context) =>
+                          <PopupMenuEntry<String>>[
+                            for (final Festival f in festivals)
+                              CheckedPopupMenuItem<String>(
+                                value: f.id,
+                                checked: f.id == current.id,
+                                child: Text(
+                                  '${f.name} (${festivalStatusLabel(f.status).toLowerCase()})',
+                                ),
+                              ),
+                          ],
+                      child: const _MenuButtonFace(label: 'Switch'),
                     ),
-                  FilledButton.tonalIcon(
+                  ElevatedButton.icon(
                     onPressed: _createFestival,
                     icon: const Icon(Icons.add),
-                    label: const Text('New festival'),
+                    label: const Text('New'),
                   ),
-                  if (selected != null)
-                    OutlinedButton.icon(
-                      onPressed: () =>
-                          context.go('/festival/${selected!.slug}'),
-                      icon: const Icon(Icons.visibility_outlined),
-                      label: const Text('Open hub'),
-                    ),
                 ],
               ),
             ),
             Expanded(
-              child: selected == null
-                  ? const Center(
-                      child: Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Text(
-                          'No festivals yet. Create one, link it to its Event Studio event, then add content.',
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                    )
-                  : _FestivalEditor(
-                      key: ValueKey<String>(selected.id),
-                      festival: selected,
-                      repository: _repository,
-                    ),
+              child: _FestivalEditor(
+                key: ValueKey<String>(current.id),
+                festival: current,
+                repository: _repository,
+              ),
             ),
           ],
         );
       },
     );
   }
+}
+
+String festivalStatusLabel(FestivalStatus status) => switch (status) {
+  FestivalStatus.draft => 'Draft',
+  FestivalStatus.live => 'Live',
+  FestivalStatus.archived => 'Archived',
+};
+
+/// Looks like an outlined button; the popup menu around it takes the tap.
+class _MenuButtonFace extends StatelessWidget {
+  const _MenuButtonFace({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: 48,
+    padding: const EdgeInsets.only(left: 18, right: 10),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: const Color(0x55D4B2FF)),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(
+          label,
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        ),
+        const Icon(Icons.arrow_drop_down),
+      ],
+    ),
+  );
+}
+
+/// Keeps forms and lists at a readable width on desktop.
+class _AdminColumn extends StatelessWidget {
+  const _AdminColumn({required this.child, required this.padding});
+
+  static const double maxWidth = 920;
+
+  final Widget child;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.topCenter,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: maxWidth),
+      child: Padding(
+        padding: padding,
+        child: SizedBox(width: double.infinity, child: child),
+      ),
+    ),
+  );
+}
+
+/// List padding that centres content in [_AdminColumn.maxWidth] while the
+/// whole width still scrolls.
+EdgeInsets _pagePadding(BuildContext context) {
+  final double width = MediaQuery.sizeOf(context).width;
+  final double side = width > _AdminColumn.maxWidth
+      ? (width - _AdminColumn.maxWidth) / 2 + 16
+      : 16;
+  return EdgeInsets.fromLTRB(
+    side,
+    20,
+    side,
+    plutoScrollBottomInset(context, 40),
+  );
 }
 
 class _FestivalEditor extends StatelessWidget {
@@ -138,9 +221,7 @@ class _FestivalEditor extends StatelessWidget {
       length: 8,
       child: Column(
         children: <Widget>[
-          const TabBar(
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
+          const _FestivalTabs(
             tabs: <Tab>[
               Tab(text: 'Settings'),
               Tab(text: 'Lineup'),
@@ -170,6 +251,31 @@ class _FestivalEditor extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Tabs line up with the page column and fade where more are off screen.
+class _FestivalTabs extends StatelessWidget {
+  const _FestivalTabs({required this.tabs});
+
+  final List<Tab> tabs;
+
+  @override
+  Widget build(BuildContext context) => _AdminColumn(
+    padding: EdgeInsets.zero,
+    child: ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (Rect bounds) => const LinearGradient(
+        colors: <Color>[Colors.white, Colors.white, Colors.transparent],
+        stops: <double>[0, .92, 1],
+      ).createShader(bounds),
+      child: TabBar(
+        isScrollable: true,
+        tabAlignment: TabAlignment.start,
+        padding: const EdgeInsets.only(right: 28),
+        tabs: tabs,
+      ),
+    ),
+  );
 }
 
 // -----------------------------------------------------------------------------
@@ -390,7 +496,7 @@ class _SettingsTabState extends State<_SettingsTab> {
   @override
   Widget build(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: _pagePadding(context),
       children: <Widget>[
         _Section(
           title: 'Basics',
@@ -531,12 +637,15 @@ class _SettingsTabState extends State<_SettingsTab> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: <Widget>[
                 for (final String hex in _accentPresets)
-                  InkWell(
+                  Semantics(
+                    button: true,
+                    label: 'Accent color $hex',
+                    child: InkWell(
                     onTap: () => setState(() => _accent.text = hex),
                     customBorder: const CircleBorder(),
                     child: Container(
-                      width: 36,
-                      height: 36,
+                      width: 44,
+                      height: 44,
                       decoration: BoxDecoration(
                         color: parseFestivalColor(hex),
                         shape: BoxShape.circle,
@@ -553,6 +662,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                       ),
                     ),
                   ),
+                  ),
                 SizedBox(
                   width: 140,
                   child: TextField(
@@ -564,11 +674,14 @@ class _SettingsTabState extends State<_SettingsTab> {
               ],
             ),
             const SizedBox(height: 12),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: <Widget>[
                 if (_heroImageUrl.isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.only(right: 12),
+                    padding: const EdgeInsets.only(right: 8),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(8),
                       child: Image.network(
@@ -641,7 +754,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                   label: const Text('Import 2026 artists'),
                 ),
                 if (plutoEnvironment == 'staging')
-                  FilledButton.tonalIcon(
+                  ElevatedButton.icon(
                     onPressed: _loadDemo,
                     icon: const Icon(Icons.auto_awesome),
                     label: const Text('Load 2027 demo lineup + schedule'),
@@ -668,50 +781,78 @@ class _FeatureRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Wrap(
-        spacing: 16,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: <Widget>[
-          SizedBox(
-            width: 110,
-            child: Text(
-              feature.label,
-              style: const TextStyle(fontWeight: FontWeight.w700),
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final Widget toggle = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              settings.published ? 'Published' : 'Hidden',
+              style: const TextStyle(color: PlutoColors.muted, fontSize: 13),
             ),
-          ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Switch(
+            const SizedBox(width: 8),
+            Semantics(
+              label: 'Publish ${feature.label}',
+              child: Switch(
                 value: settings.published,
                 onChanged: (bool v) =>
                     onChanged(settings.copyWith(published: v)),
               ),
-              Text(settings.published ? 'Published' : 'Hidden'),
+            ),
+          ],
+        );
+        final Widget name = Text(
+          feature.label,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        );
+        final Widget audience = SegmentedButton<bool>(
+          showSelectedIcon: false,
+          segments: const <ButtonSegment<bool>>[
+            ButtonSegment<bool>(
+              value: false,
+              icon: Icon(Icons.public),
+              label: Text('Public'),
+            ),
+            ButtonSegment<bool>(
+              value: true,
+              icon: Icon(Icons.lock_outline),
+              label: Text('Holders only'),
+            ),
+          ],
+          selected: <bool>{settings.holdersOnly},
+          onSelectionChanged: (Set<bool> s) =>
+              onChanged(settings.copyWith(holdersOnly: s.single)),
+        );
+        if (constraints.maxWidth < 620) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Expanded(child: name),
+                    toggle,
+                  ],
+                ),
+                const SizedBox(height: 6),
+                audience,
+              ],
+            ),
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            children: <Widget>[
+              Expanded(child: name),
+              toggle,
+              const SizedBox(width: 20),
+              audience,
             ],
           ),
-          SegmentedButton<bool>(
-            segments: const <ButtonSegment<bool>>[
-              ButtonSegment<bool>(
-                value: false,
-                icon: Icon(Icons.public),
-                label: Text('Public'),
-              ),
-              ButtonSegment<bool>(
-                value: true,
-                icon: Icon(Icons.lock_outline),
-                label: Text('Holders only'),
-              ),
-            ],
-            selected: <bool>{settings.holdersOnly},
-            onSelectionChanged: (Set<bool> s) =>
-                onChanged(settings.copyWith(holdersOnly: s.single)),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -741,23 +882,30 @@ class _LineupTab extends StatelessWidget {
       stream: repository.watchArtists(festival.id, includeDrafts: true),
       addLabel: 'Add artist',
       onAdd: () => _edit(context),
-      empty: 'No artists yet.',
-      itemBuilder: (FestivalArtist a) => ListTile(
-        leading: a.imageUrl.isEmpty
-            ? const CircleAvatar(child: Icon(Icons.person))
-            : CircleAvatar(backgroundImage: NetworkImage(a.imageUrl)),
-        title: Text(a.name),
-        subtitle: Text(
-          <String>[
-            if (a.genres.isNotEmpty) a.genres,
-            if (a.isPublished) 'Published' else 'Draft',
-          ].join(' · '),
+      icon: Icons.queue_music,
+      empty: 'No artists yet',
+      emptyHint:
+          'Add them here, or bring over the 2026 lineup from Settings.',
+      countLabel: (List<FestivalArtist> all) => _countWithDrafts(
+        all.length,
+        all.where((FestivalArtist a) => !a.isPublished).length,
+        'artist',
+        'artists',
+      ),
+      itemBuilder: (FestivalArtist a) => AdminRow(
+        leading: AdminThumb(
+          icon: Icons.person_outline,
+          round: true,
+          image: a.imageUrl.isEmpty ? null : NetworkImage(a.imageUrl),
         ),
+        title: a.name,
+        pill: a.isPublished ? null : const AdminPill.published(published: false),
+        details: <String>[a.genres],
         onTap: () => _edit(context, a),
-        trailing: _DeleteButton(
+        trailing: <Widget>[_DeleteButton(
           onDelete: () =>
               repository.deleteContent(festival.id, 'artists', a.id),
-        ),
+        )],
       ),
     );
   }
@@ -840,7 +988,7 @@ class _ArtistDialogState extends State<_ArtistDialog> {
           hint: 'Instagram | https://instagram.com/…\nSoundCloud | https://…',
           lines: 3,
         ),
-        _field(_order, 'Sort order', number: true),
+        _field(_order, 'Order (lower comes first)', number: true),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Published'),
@@ -961,24 +1109,52 @@ class _ScheduleTab extends StatelessWidget {
                                   )
                                   .map((FestivalArtist a) => a.name)
                                   .join(' b2b ');
-                        Widget setTile(FestivalSet s) => ListTile(
-                          title: Text(
-                            setName(s).isEmpty ? 'Untitled set' : setName(s),
-                          ),
-                          subtitle: Text(
-                            '${festivalSetTimeRange(s)} · ${stageName(s.stageId)}${s.isPublished ? '' : ' · Draft'}',
-                          ),
-                          onTap: () => _editSet(context, stages, artists, s),
-                          trailing: _DeleteButton(
-                            onDelete: () => repository.deleteContent(
-                              festival.id,
-                              'sets',
-                              s.id,
+                        final Map<String, Color> stageColors =
+                            <String, Color>{
+                              for (final FestivalStage s in stages)
+                                s.id: s.color,
+                            };
+                        Widget setRow(FestivalSet s) => AdminRow(
+                          leading: Container(
+                            width: 4,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: stageColors[s.stageId] ?? Colors.grey,
+                              borderRadius: BorderRadius.circular(2),
                             ),
                           ),
+                          title: setName(s).isEmpty
+                              ? 'Untitled set'
+                              : setName(s),
+                          pill: s.isPublished
+                              ? null
+                              : const AdminPill.published(published: false),
+                          details: <String>[
+                            '${festivalSetTimeRange(s)}, ${stageName(s.stageId)}',
+                          ],
+                          onTap: () => _editSet(context, stages, artists, s),
+                          trailing: <Widget>[
+                            _DeleteButton(
+                              onDelete: () => repository.deleteContent(
+                                festival.id,
+                                'sets',
+                                s.id,
+                              ),
+                            ),
+                          ],
                         );
+                        Widget setGroup(String title, List<FestivalSet> sets) =>
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 24),
+                              child: AdminListCard(
+                                title: title,
+                                children: <Widget>[
+                                  for (final FestivalSet s in sets) setRow(s),
+                                ],
+                              ),
+                            );
                         return ListView(
-                          padding: const EdgeInsets.all(16),
+                          padding: _pagePadding(context),
                           children: <Widget>[
                             _Section(
                               title: 'Stages',
@@ -996,12 +1172,22 @@ class _ScheduleTab extends StatelessWidget {
                                         label: Text(stage.name),
                                         onPressed: () =>
                                             _editStage(context, stage),
-                                        onDeleted: () =>
-                                            repository.deleteContent(
+                                        deleteButtonTooltipMessage:
+                                            'Delete ${stage.name}',
+                                        onDeleted: () async {
+                                          if (await confirmAdminDelete(
+                                            context,
+                                            title: 'Delete ${stage.name}?',
+                                            body:
+                                                'Sets on this stage stay in the schedule without a stage until you move them.',
+                                          )) {
+                                            await repository.deleteContent(
                                               festival.id,
                                               'stages',
                                               stage.id,
-                                            ),
+                                            );
+                                          }
+                                        },
                                       ),
                                     ActionChip(
                                       avatar: const Icon(Icons.add, size: 18),
@@ -1014,16 +1200,27 @@ class _ScheduleTab extends StatelessWidget {
                             ),
                             Row(
                               children: <Widget>[
-                                const Expanded(
+                                Expanded(
                                   child: Text(
-                                    'Sets',
-                                    style: TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w800,
+                                    sets.isEmpty
+                                        ? ''
+                                        : _countWithDrafts(
+                                            sets.length,
+                                            sets
+                                                .where(
+                                                  (FestivalSet s) =>
+                                                      !s.isPublished,
+                                                )
+                                                .length,
+                                            'set',
+                                            'sets',
+                                          ),
+                                    style: const TextStyle(
+                                      color: PlutoColors.muted,
                                     ),
                                   ),
                                 ),
-                                FilledButton.tonalIcon(
+                                FilledButton.icon(
                                   onPressed: () =>
                                       _editSet(context, stages, artists),
                                   icon: const Icon(Icons.add),
@@ -1031,34 +1228,22 @@ class _ScheduleTab extends StatelessWidget {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 8),
-                            if (sets.isEmpty) const Text('No sets yet.'),
+                            const SizedBox(height: 16),
+                            if (sets.isEmpty)
+                              const AdminEmptyState(
+                                icon: Icons.schedule,
+                                title: 'No sets yet',
+                                body:
+                                    'Add your stages first, then place each artist on one.',
+                              ),
                             for (final FestivalScheduleDay day
-                                in groupSetsByDay(sets)) ...<Widget>[
-                              Padding(
-                                padding: const EdgeInsets.only(
-                                  top: 12,
-                                  bottom: 4,
-                                ),
-                                child: Text(
-                                  '${festivalWeekday(day.day)} · ${festivalShortDate(day.day)}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
+                                in groupSetsByDay(sets))
+                              setGroup(
+                                '${festivalWeekday(day.day)}, ${festivalShortDate(day.day)}',
+                                day.sets,
                               ),
-                              for (final FestivalSet s in day.sets) setTile(s),
-                            ],
-                            if (untimed.isNotEmpty) ...<Widget>[
-                              const Padding(
-                                padding: EdgeInsets.only(top: 12, bottom: 4),
-                                child: Text(
-                                  'No time yet',
-                                  style: TextStyle(fontWeight: FontWeight.w800),
-                                ),
-                              ),
-                              for (final FestivalSet s in untimed) setTile(s),
-                            ],
+                            if (untimed.isNotEmpty)
+                              setGroup('No time yet', untimed),
                           ],
                         );
                       },
@@ -1113,7 +1298,7 @@ class _StageDialogState extends State<_StageDialog> {
               ),
           ],
         ),
-        _field(_order, 'Sort order', number: true),
+        _field(_order, 'Order (lower comes first)', number: true),
       ],
     );
   }
@@ -1349,27 +1534,38 @@ class _VendorsTabState extends State<_VendorsTab> {
       stream: _vendors,
       addLabel: 'Add vendor',
       onAdd: _edit,
-      empty:
-          'No vendors yet. Turn on "Food & vendors" in Settings when the list is ready.',
-      itemBuilder: (FestivalVendor v) => ListTile(
-        leading: CircleAvatar(child: Icon(v.category.icon)),
-        title: Text(v.name),
-        subtitle: Text(
+      icon: Icons.storefront_outlined,
+      empty: 'No vendors yet',
+      emptyHint:
+          'Turn on "Food & vendors" in Settings when the list is ready.',
+      countLabel: (List<FestivalVendor> all) => _countWithDrafts(
+        all.length,
+        all.where((FestivalVendor v) => !v.isPublished).length,
+        'vendor',
+        'vendors',
+      ),
+      itemBuilder: (FestivalVendor v) => AdminRow(
+        leading: AdminThumb(
+          icon: v.category.icon,
+          image: v.imageUrl.isEmpty ? null : NetworkImage(v.imageUrl),
+        ),
+        title: v.name,
+        pill: v.isPublished ? null : const AdminPill.published(published: false),
+        details: <String>[
           <String>[
             v.category.label,
             if (v.hours.isNotEmpty) v.hours,
-            if (v.mapPinId.isNotEmpty) 'On map',
-            if (v.isPublished) 'Published' else 'Draft',
-          ].join(' · '),
-        ),
+            if (v.mapPinId.isNotEmpty) 'on the map',
+          ].join(', '),
+        ],
         onTap: () => _edit(v),
-        trailing: _DeleteButton(
+        trailing: <Widget>[_DeleteButton(
           onDelete: () => widget.repository.deleteContent(
             widget.festival.id,
             'vendors',
             v.id,
           ),
-        ),
+        )],
       ),
     );
   }
@@ -1550,7 +1746,7 @@ class _VendorDialogState extends State<_VendorDialog> {
             ),
           ],
         ),
-        _field(_order, 'Sort order', number: true),
+        _field(_order, 'Order (lower comes first)', number: true),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Published'),
@@ -1590,21 +1786,26 @@ class _InfoTab extends StatelessWidget {
       ),
       addLabel: 'Add section',
       onAdd: () => _edit(context),
-      empty: 'No info sections yet. Try "Import 2026 guide copy" in Settings.',
-      itemBuilder: (FestivalInfoSection s) => ListTile(
-        leading: Icon(s.category.icon),
-        title: Text(s.title),
-        subtitle: Text(
-          <String>[
-            s.category.label,
-            if (s.holdersOnly) 'Holders only',
-            if (s.isPublished) 'Published' else 'Draft',
-          ].join(' · '),
-        ),
+      icon: Icons.menu_book_outlined,
+      empty: 'No info sections yet',
+      emptyHint: 'Try "Import 2026 guide copy" in Settings.',
+      countLabel: (List<FestivalInfoSection> all) => _countWithDrafts(
+        all.length,
+        all.where((FestivalInfoSection s) => !s.isPublished).length,
+        'section',
+        'sections',
+      ),
+      itemBuilder: (FestivalInfoSection s) => AdminRow(
+        leading: AdminThumb(icon: s.category.icon),
+        title: s.title,
+        pill: s.isPublished ? null : const AdminPill.published(published: false),
+        details: <String>[
+          '${s.category.label}${s.holdersOnly ? ', ticket holders only' : ''}',
+        ],
         onTap: () => _edit(context, s),
-        trailing: _DeleteButton(
+        trailing: <Widget>[_DeleteButton(
           onDelete: () => repository.deleteContent(festival.id, 'info', s.id),
-        ),
+        )],
       ),
     );
   }
@@ -1664,7 +1865,7 @@ class _InfoDialogState extends State<_InfoDialog> {
               setState(() => _category = v ?? _category),
         ),
         _field(_body, 'Text', lines: 8),
-        _field(_order, 'Sort order', number: true),
+        _field(_order, 'Order (lower comes first)', number: true),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Ticket holders only'),
@@ -1709,32 +1910,45 @@ class _UpdatesTab extends StatelessWidget {
       stream: repository.watchUpdates(festival.id, includeDrafts: true),
       addLabel: 'Post update',
       onAdd: () => _edit(context),
-      empty:
-          'No updates yet. Turn on "Send as push" to notify phones when you publish.',
-      itemBuilder: (FestivalUpdate u) => ListTile(
-        leading: Icon(
-          u.isUrgent ? Icons.priority_high : Icons.campaign_outlined,
+      icon: Icons.campaign_outlined,
+      empty: 'No updates yet',
+      emptyHint:
+          'Turn on "Send as push notification" to reach phones when you publish.',
+      countLabel: (List<FestivalUpdate> all) => _countWithDrafts(
+        all.length,
+        all.where((FestivalUpdate u) => !u.isPublished).length,
+        'update',
+        'updates',
+      ),
+      itemBuilder: (FestivalUpdate u) => AdminRow(
+        leading: AdminThumb(
+          icon: u.isUrgent ? Icons.priority_high : Icons.campaign_outlined,
+          color: u.isUrgent ? PlutoColors.orange : PlutoColors.lilac,
         ),
-        title: Text(u.title),
-        subtitle: Text(
+        title: u.title,
+        pill: !u.isPublished
+            ? const AdminPill.published(published: false)
+            : u.isPinned
+            ? const AdminPill('Pinned')
+            : null,
+        details: <String>[
           <String>[
             if (u.publishedAt != null)
-              '${festivalShortDate(u.publishedAt!)} ${festivalTimeLabel(u.publishedAt!)}',
-            if (u.isPinned) 'Pinned',
-            if (u.isPublished) 'Published' else 'Draft',
+              '${festivalShortDate(u.publishedAt!)}, ${festivalTimeLabel(u.publishedAt!)}',
+            if (u.isUrgent) 'urgent',
             if (u.pushSentAt != null)
-              'Push sent${u.pushRecipients == null ? '' : ' to ${u.pushRecipients} devices'}'
+              'push sent${u.pushRecipients == null ? '' : ' to ${u.pushRecipients} devices'}'
             else if (u.sendPush && u.isPublished)
-              'Push sending'
+              'push sending'
             else if (u.sendPush)
-              'Push when published',
-          ].join(' · '),
-        ),
+              'push goes out when published',
+          ].join(', '),
+        ],
         onTap: () => _edit(context, u),
-        trailing: _DeleteButton(
+        trailing: <Widget>[_DeleteButton(
           onDelete: () =>
               repository.deleteContent(festival.id, 'updates', u.id),
-        ),
+        )],
       ),
     );
   }
@@ -1855,11 +2069,11 @@ class _AccessTabState extends State<_AccessTab> {
   @override
   Widget build(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: _pagePadding(context),
       children: <Widget>[
         _Section(
           title: 'Crew, artists and volunteers',
-          subtitle: 'Ticket holders get access automatically. Add people here by their Pluto account ID (Admin → Users shows it) to unlock the hub without a ticket.',
+          subtitle: 'Ticket holders get access automatically. Add people here by their Pluto account ID to unlock the hub without a ticket.',
           children: <Widget>[
             Row(
               children: <Widget>[
@@ -1911,14 +2125,20 @@ class _ContentList<T> extends StatelessWidget {
     required this.stream,
     required this.addLabel,
     required this.onAdd,
+    required this.icon,
     required this.empty,
+    required this.countLabel,
     required this.itemBuilder,
+    this.emptyHint,
   });
 
   final Stream<List<T>> stream;
   final String addLabel;
   final VoidCallback onAdd;
+  final IconData icon;
   final String empty;
+  final String? emptyHint;
+  final String Function(List<T> items) countLabel;
   final Widget Function(T item) itemBuilder;
 
   @override
@@ -1926,30 +2146,57 @@ class _ContentList<T> extends StatelessWidget {
     return StreamBuilder<List<T>>(
       stream: stream,
       builder: (BuildContext context, AsyncSnapshot<List<T>> snap) {
-        if (snap.hasError) return Center(child: Text('${snap.error}'));
-        if (!snap.hasData)
+        if (snap.hasError) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text('This list could not be loaded: ${snap.error}'),
+            ),
+          );
+        }
+        if (!snap.hasData) {
           return const Center(child: CircularProgressIndicator());
+        }
         final List<T> items = snap.data!;
         return ListView(
-          padding: const EdgeInsets.all(16),
+          padding: _pagePadding(context),
           children: <Widget>[
-            Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton.tonalIcon(
-                onPressed: onAdd,
-                icon: const Icon(Icons.add),
-                label: Text(addLabel),
-              ),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    items.isEmpty ? '' : countLabel(items),
+                    style: const TextStyle(color: PlutoColors.muted),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                FilledButton.icon(
+                  onPressed: onAdd,
+                  icon: const Icon(Icons.add),
+                  label: Text(addLabel),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
-            if (items.isEmpty) Text(empty),
-            for (final T item in items) Card(child: itemBuilder(item)),
+            const SizedBox(height: 16),
+            if (items.isEmpty)
+              AdminEmptyState(icon: icon, title: empty, body: emptyHint)
+            else
+              AdminListCard(
+                children: <Widget>[
+                  for (final T item in items) itemBuilder(item),
+                ],
+              ),
           ],
         );
       },
     );
   }
 }
+
+/// "27 artists, 3 drafts"
+String _countWithDrafts(int count, int drafts, String one, String many) =>
+    '$count ${count == 1 ? one : many}'
+    '${drafts == 0 ? '' : ', $drafts ${drafts == 1 ? 'draft' : 'drafts'}'}';
 
 class _Section extends StatelessWidget {
   const _Section({required this.title, required this.children, this.subtitle});
@@ -1963,19 +2210,22 @@ class _Section extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 16),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Text(
               title,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
             ),
             if (subtitle != null) ...<Widget>[
               const SizedBox(height: 4),
-              Text(subtitle!, style: Theme.of(context).textTheme.bodySmall),
+              Text(
+                subtitle!,
+                style: const TextStyle(color: PlutoColors.muted, height: 1.45),
+              ),
             ],
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             ...children,
           ],
         ),
@@ -2031,13 +2281,12 @@ class _FormDialog extends StatelessWidget {
             ),
             onPressed: () async {
               final NavigatorState navigator = Navigator.of(context);
-              final bool? ok = await _confirm(
+              final bool ok = await confirmAdminDelete(
                 context,
                 title: '$deleteLabel?',
                 body: 'This can’t be undone.',
-                action: 'Delete',
               );
-              if (ok == true) {
+              if (ok) {
                 navigator.pop(<String, dynamic>{'_delete': true});
               }
             },
@@ -2157,15 +2406,14 @@ class _DeleteButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return IconButton(
       tooltip: 'Delete',
-      icon: const Icon(Icons.delete_outline),
+      icon: const Icon(Icons.delete_outline, color: PlutoColors.muted),
       onPressed: () async {
-        final bool? ok = await _confirm(
+        final bool ok = await confirmAdminDelete(
           context,
           title: 'Delete this?',
           body: 'This can’t be undone.',
-          action: 'Delete',
         );
-        if (ok == true) await onDelete();
+        if (ok) await onDelete();
       },
     );
   }
@@ -2179,7 +2427,7 @@ Widget _field(
   bool number = false,
 }) {
   return Padding(
-    padding: const EdgeInsets.only(bottom: 10),
+    padding: const EdgeInsets.only(bottom: 14),
     child: TextField(
       controller: controller,
       minLines: lines,
@@ -2470,7 +2718,7 @@ class _MapTabState extends State<_MapTab> {
           if (p.id == _movingId) moving = p;
         }
         return ListView(
-          padding: const EdgeInsets.all(16),
+          padding: _pagePadding(context),
           children: <Widget>[
             _Section(
               title: 'Site map',
@@ -2481,7 +2729,7 @@ class _MapTabState extends State<_MapTab> {
                   spacing: 8,
                   runSpacing: 8,
                   children: <Widget>[
-                    FilledButton.tonalIcon(
+                    ElevatedButton.icon(
                       onPressed: _uploadSatellite,
                       icon: const Icon(Icons.satellite_alt_outlined),
                       label: Text(
@@ -2495,7 +2743,7 @@ class _MapTabState extends State<_MapTab> {
                         onPressed: _removeSatellite,
                         child: const Text('Remove satellite'),
                       ),
-                    FilledButton.tonalIcon(
+                    ElevatedButton.icon(
                       onPressed: _uploadMap,
                       icon: const Icon(Icons.upload),
                       label: Text(
@@ -2608,36 +2856,46 @@ class _MapTabState extends State<_MapTab> {
               ],
             ),
             _Section(
-              title: 'Pins (${pins.length})',
+              title: 'Pins',
               children: <Widget>[
-                if (pins.isEmpty) const Text('No pins yet. Tap the map to add one.'),
-                for (final FestivalMapPin pin in pins)
-                  Card(
-                    child: ListTile(
-                      leading: Icon(pin.type.icon, color: pin.type.color),
-                      title: Text(pin.title),
-                      subtitle: Text(
-                        '${pin.type.label} · ${pin.isPublished ? 'Published' : 'Draft'}',
-                      ),
-                      onTap: () => _edit(pin: pin),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          IconButton(
-                            tooltip: 'Move on map',
-                            icon: const Icon(Icons.open_with),
-                            onPressed: () => setState(() => _movingId = pin.id),
+                if (pins.isEmpty)
+                  const Text('No pins yet. Tap the map to add one.'),
+                if (pins.isNotEmpty)
+                  AdminListCard(
+                    children: <Widget>[
+                      for (final FestivalMapPin pin in pins)
+                        AdminRow(
+                          leading: AdminThumb(
+                            icon: pin.type.icon,
+                            color: pin.type.color,
                           ),
-                          _DeleteButton(
-                            onDelete: () => widget.repository.deleteContent(
-                              festival.id,
-                              'mapPins',
-                              pin.id,
+                          title: pin.title,
+                          pill: pin.isPublished
+                              ? null
+                              : const AdminPill.published(published: false),
+                          details: <String>[pin.type.label],
+                          selected: _movingId == pin.id,
+                          onTap: () => _edit(pin: pin),
+                          trailing: <Widget>[
+                            IconButton(
+                              tooltip: 'Move on map',
+                              icon: const Icon(
+                                Icons.open_with,
+                                color: PlutoColors.muted,
+                              ),
+                              onPressed: () =>
+                                  setState(() => _movingId = pin.id),
                             ),
-                          ),
-                        ],
-                      ),
-                    ),
+                            _DeleteButton(
+                              onDelete: () => widget.repository.deleteContent(
+                                festival.id,
+                                'mapPins',
+                                pin.id,
+                              ),
+                            ),
+                          ],
+                        ),
+                    ],
                   ),
               ],
             ),

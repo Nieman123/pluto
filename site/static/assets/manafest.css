@@ -12,7 +12,7 @@
 .manafest-hero-image { width: min(100%, 480px); aspect-ratio: 3 / 4; object-fit: cover; border: 1px solid var(--line); border-radius: 8px; }
 .manafest-hero-copy h1 { margin-bottom: 20px; font-size: clamp(3.2rem, 7vw, 6.8rem); }
 .event-facts { margin: 32px 0; padding: 24px 0; border-block: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
-.event-facts dt { color: var(--orange); font: .72rem "Source Code Pro", monospace; }
+.event-facts dt { color: var(--orange); font-size: .85rem; font-weight: 600; }
 .event-facts dd { margin: 6px 0 0; color: var(--text); }
 .day-pass-announcement { margin: 0 0 24px; padding: 18px 20px; border: 1px solid var(--orange); border-radius: 6px; background: var(--surface); color: var(--text); }
 .day-pass-announcement a { display: block; width: fit-content; margin-top: 10px; padding-block: 6px; color: var(--cyan); text-underline-offset: 5px; }
@@ -27,19 +27,19 @@
 .day-pass { min-width: 0; padding-top: 24px; border-top: 1px solid var(--line); }
 .day-pass-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 20px; }
 .day-pass-heading h3 { margin: 0; }
-.ticket-price { margin: 0; color: var(--orange); font: 600 1.8rem "Source Code Pro", monospace; }
+.ticket-price { margin: 0; color: var(--orange); font-size: 1.8rem; font-weight: 700; }
 .pass-date { color: var(--text); }
 .day-pass-camping { max-width: 75ch; margin: 32px 0 0; padding-top: 24px; border-top: 1px solid var(--line); }
 .day-pass .button { white-space: normal; text-align: center; }
 .guide-grid { border-top: 1px solid var(--line); }
 .guide-item { padding: 34px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 90px 1fr; gap: 30px; }
-.guide-number { color: var(--magenta); font: 1rem "Source Code Pro", monospace; }
+.guide-number { color: var(--magenta); font-size: 1rem; font-weight: 600; }
 .guide-item p { max-width: 850px; margin-bottom: 12px; }
 .experience-band { padding: 96px max(20px, calc((100vw - var(--content)) / 2)); background: oklch(22.5% .028 326); }
 .experience-heading { margin-bottom: 44px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, .7fr); gap: 48px; align-items: end; }
 .experience-heading h2, .experience-intro p { margin-bottom: 0; }
 .experience-intro { display: flex; flex-direction: column; align-items: flex-start; gap: 18px; }
-.age-notice { padding: 8px 12px; border: 1px solid rgba(255,178,77,.5); border-radius: 999px; color: var(--orange); font: .75rem "Source Code Pro", monospace; letter-spacing: .04em; text-transform: uppercase; }
+.age-notice { padding: 8px 12px; border: 1px solid rgba(255,178,77,.5); border-radius: 999px; color: var(--orange); font-size: .85rem; font-weight: 600; }
 .experience-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(30px, 5vw, 64px); }
 .experience-group { padding-top: 18px; border-top: 1px solid var(--line); }
 .experience-group h3 { margin-bottom: 22px; color: var(--orange); font-size: 1rem; }
@@ -68,7 +68,7 @@
 .handshake { font-size: 2.5rem; }
 .principles-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .principles-list li { padding: 28px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 70px 1fr; gap: 20px; }
-.principles-list li > span { color: var(--orange); font: 1.4rem "Source Code Pro", monospace; }
+.principles-list li > span { color: var(--orange); font-size: 1.4rem; font-weight: 600; }
 .principles-list p { max-width: 850px; margin-bottom: 0; }
 .action-band { padding: 72px max(20px, calc((100vw - var(--content)) / 2)); background: var(--cyan); color: #071716; display: flex; justify-content: space-between; align-items: center; gap: 30px; }
 .action-band .eyebrow { color: #193d3b; }
@@ -83,10 +83,10 @@
 .archive-hero-media img { width: 100%; height: 100%; object-fit: cover; object-position: center 48%; }
 .archive-hero-shade { background: linear-gradient(90deg, rgba(10,7,14,.91), rgba(10,7,14,.53) 65%, rgba(10,7,14,.18)), linear-gradient(0deg, var(--ink), transparent 35%); }
 .archive-hero-copy { position: relative; width: min(var(--content), calc(100% - 40px)); margin: auto; padding: 90px 0; }
-.archive-hero-copy h1 { font-size: clamp(3.5rem, 8vw, 7rem); line-height: 1.03; letter-spacing: -.055em; margin: 20px 0 28px; }
+.archive-hero-copy h1 { font-size: clamp(3.5rem, 8vw, 7rem); line-height: 1.03; letter-spacing: -.03em; margin: 20px 0 28px; }
 .archive-hero-copy .hero-copy { max-width: 660px; }
 .archive-date { color: var(--muted); font-size: .85rem; margin: 24px 0; }
-.archive-stamp { position: absolute; right: max(40px, calc((100vw - var(--content)) / 2)); bottom: 75px; border: 1px solid var(--acid); border-radius: 50%; width: 150px; height: 150px; display: grid; place-content: center; text-align: center; color: var(--acid); font-family: "Source Code Pro", monospace; font-size: .8rem; transform: rotate(12deg); }
+.archive-stamp { position: absolute; right: max(40px, calc((100vw - var(--content)) / 2)); bottom: 75px; border: 1px solid var(--acid); border-radius: 50%; width: 150px; height: 150px; display: grid; place-content: center; text-align: center; color: var(--acid); font-size: .85rem; font-weight: 600; line-height: 1.4; transform: rotate(12deg); }
 .archive-intro { display: grid; grid-template-columns: 1fr 1fr; gap: 60px; align-items: center; }
 .archive-intro h2 { font-size: clamp(2rem, 4vw, 3.4rem); line-height: 1.15; }
 .archive-intro > div:last-child { color: var(--muted); max-width: 560px; }

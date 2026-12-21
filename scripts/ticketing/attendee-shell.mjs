@@ -6,7 +6,7 @@ export async function buildAttendeeShell(dist) {
   let resources = ['/app/', '/app/index.html', '/assets/firebase-public-config.js',
     ...names.filter(n => n.endsWith('.js') && !n.includes('service_worker') && !n.includes('messaging') && !n.includes('ticket-shell')).map(n => `/app/${n}`),
     '/app/assets/AssetManifest.bin', '/app/assets/AssetManifest.bin.json', '/app/assets/FontManifest.json', '/app/assets/fonts/MaterialIcons-Regular.otf',
-    '/app/assets/assets/fonts/Montserrat-Medium.ttf', '/app/assets/assets/fonts/SourceCodePro-SemiBold.ttf'];
+    '/app/assets/assets/fonts/Montserrat-Medium.ttf', '/app/assets/assets/fonts/Montserrat-SemiBold.ttf', '/app/assets/assets/fonts/Montserrat-Bold.ttf', '/app/assets/assets/fonts/SourceCodePro-SemiBold.ttf'];
   const exists = await Promise.all(resources.map(path => stat(join(dist, path === '/app/' ? 'app/index.html' : path.slice(1))).then(() => true, () => false)));
   resources = resources.filter((_, index) => exists[index]);
   const release = createHash('sha256').update(await readFile(join(app, 'main.dart.js'))).update(await readFile(join(dist, 'assets/firebase-public-config.js'))).digest('hex').slice(0, 20);

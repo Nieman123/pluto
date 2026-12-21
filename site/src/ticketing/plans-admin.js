@@ -48,7 +48,7 @@ export async function adminPlans(root, eventId) {
     }); };
   };
   root.querySelector('.plan-refund-all')?.addEventListener('click', () => {
-    const content = dialog(`<h2>Refund all payment plans</h2><p>Every active plan for this cancelled event is cancelled and every card payment on it is refunded in full, plan fees included. Any ticket credit buyers applied is restored. Each buyer gets an email.</p><form id="plan-refund-all-form"><label><input type="checkbox" name="confirm" required> I understand refunds can't be undone</label><p class="rsvp-error" role="alert"></p><button class="button button-primary" type="submit">Refund all plans</button></form>`);
+    const content = dialog(`<h2>Refund all payment plans</h2><p>Every active plan for this cancelled event is cancelled and every card payment on it is refunded in full, plan fees included. Any ticket credit buyers applied is restored. Each buyer gets an email.</p><form id="plan-refund-all-form"><label class="check-field"><input type="checkbox" name="confirm" required> <span>I understand refunds can't be undone</span></label><p class="rsvp-error" role="alert"></p><button class="button button-primary" type="submit">Refund all plans</button></form>`);
     content.querySelector('form').onsubmit = event => { event.preventDefault(); action(event.submitter, async () => {
       let result;
       try { result = await api('staff/plans/refund-cancelled', { eventId }); } catch (error) { content.querySelector('.rsvp-error').textContent = error.message; return; }

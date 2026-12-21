@@ -5,7 +5,7 @@
 .links-sections { width: min(640px, calc(100% - 48px)); margin: 0 auto; padding-bottom: 32px; }
 .links-group { margin-bottom: 48px; }
 .links-group:last-child { margin-bottom: 0; }
-.links-group h2 { margin: 0 0 12px; color: var(--orange); font: .8rem "Source Code Pro", monospace; letter-spacing: 0; }
+.links-group h2 { margin: 0 0 12px; color: var(--orange); font-size: 1rem; font-weight: 600; letter-spacing: 0; }
 .link-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
 .link-list li { margin: 0; padding: 0; }
 .link-row {
@@ -26,7 +26,7 @@
 .link-row img { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; }
 .link-row img.circular { border-radius: 50%; }
 .link-icon { width: 48px; height: 48px; border-radius: 8px; background: var(--surface-raised); color: var(--muted); display: grid; place-items: center; }
-.link-title { font-weight: 500; overflow-wrap: anywhere; }
+.link-title { font-weight: 600; overflow-wrap: anywhere; }
 .link-arrow { color: var(--faint); display: grid; place-items: center; }
 .link-row:hover .link-arrow { color: var(--orange); }
 

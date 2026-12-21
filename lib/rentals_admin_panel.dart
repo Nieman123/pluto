@@ -3,9 +3,13 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import 'public_media_repository.dart';
 import 'rentals_repository.dart';
+import 'src/admin/admin_ui.dart';
+import 'src/festival/replay_stream.dart';
+import 'src/theme/pluto_ui.dart';
 
 class RentalsAdminPanel extends StatefulWidget {
   const RentalsAdminPanel({super.key});
@@ -28,7 +32,8 @@ class _RentalsAdminPanelState extends State<RentalsAdminPanel> {
   final _price = TextEditingController();
   final _priceUnit = TextEditingController();
   late Future<void> _initialization;
-  late final Stream<List<RentalItem>> _items;
+  late final ReplayStream<List<RentalItem>> _items;
+  bool _editing = false;
   String? _editingId;
   String _priceMode = 'quote';
   bool _isActive = true;
@@ -41,11 +46,12 @@ class _RentalsAdminPanelState extends State<RentalsAdminPanel> {
   void initState() {
     super.initState();
     _initialization = _repository.seedInitialInventory();
-    _items = _repository.watchItems();
+    _items = ReplayStream<List<RentalItem>>(_repository.watchItems());
   }
 
   @override
   void dispose() {
+    _items.close();
     _scroll.dispose();
     for (final controller in [
       _title,
@@ -71,6 +77,7 @@ class _RentalsAdminPanelState extends State<RentalsAdminPanel> {
   void _edit(RentalItem? item) {
     _form.currentState?.reset();
     setState(() {
+      _editing = true;
       _editingId = item?.id;
       _title.text = item?.title ?? '';
       _description.text = item?.description ?? '';
@@ -93,6 +100,14 @@ class _RentalsAdminPanelState extends State<RentalsAdminPanel> {
       _scroll.animateTo(0,
           duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
     }
+  }
+
+  void _close() {
+    if (!mounted) return;
+    setState(() {
+      _editing = false;
+      _editingId = null;
+    });
   }
 
   String? _urlValidator(String? value) {
@@ -169,7 +184,7 @@ class _RentalsAdminPanelState extends State<RentalsAdminPanel> {
         'priceUnit': _priceMode == 'price' ? _priceUnit.text.trim() : '',
         'isActive': _isActive,
       });
-      if (mounted) setState(() => _editingId = id);
+      _close();
       _message('Rental saved. Public updates can take about a minute.');
     } catch (_) {
       _message('Could not save the rental. Please try again.');
@@ -179,25 +194,17 @@ class _RentalsAdminPanelState extends State<RentalsAdminPanel> {
   }
 
   Future<void> _delete(RentalItem item) async {
-    final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-                title: const Text('Delete rental?'),
-                content: Text(
-                    'Delete "${item.title}"? You can also hide it using the visibility switch.'),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.pop(context, false),
-                      child: const Text('Cancel')),
-                  ElevatedButton(
-                      onPressed: () => Navigator.pop(context, true),
-                      child: const Text('Delete'))
-                ]));
-    if (confirmed != true || !mounted) return;
+    final confirmed = await confirmAdminDelete(
+      context,
+      title: 'Delete this rental?',
+      body: '"${item.title}" is removed for good. To take it off the website '
+          'but keep it here, edit it and turn off "Show on the website".',
+    );
+    if (!confirmed || !mounted) return;
     setState(() => _busy = true);
     try {
       await _repository.deleteItem(item.id);
-      if (_editingId == item.id && mounted) _edit(null);
+      if (_editingId == item.id) _close();
       _message('Rental deleted.');
     } catch (_) {
       _message('Could not delete the rental. Please try again.');
@@ -208,6 +215,7 @@ class _RentalsAdminPanelState extends State<RentalsAdminPanel> {
 
   Widget _field(TextEditingController controller, String label,
           {String? Function(String?)? validator,
+          String? helper,
           int lines = 1,
           int? maxLength,
           bool number = false}) =>
@@ -215,172 +223,190 @@ class _RentalsAdminPanelState extends State<RentalsAdminPanel> {
           padding: const EdgeInsets.only(bottom: 14),
           child: TextFormField(
               controller: controller,
-              maxLines: lines,
+              minLines: lines,
+              maxLines: lines == 1 ? 1 : lines + 4,
               maxLength: maxLength,
+              // The limit still applies; the counter appears only near it.
+              buildCounter: (context,
+                      {required currentLength,
+                      required isFocused,
+                      required maxLength}) =>
+                  maxLength != null && currentLength > maxLength * .9
+                      ? Text('$currentLength of $maxLength')
+                      : null,
               keyboardType: number
                   ? const TextInputType.numberWithOptions(decimal: true)
                   : null,
-              decoration: InputDecoration(
-                  labelText: label, border: const OutlineInputBorder()),
+              decoration: InputDecoration(labelText: label, helperText: helper),
               validator: validator));
 
-  Widget _editor() => Card(
-      color: Colors.black.withValues(alpha: .45),
-      child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Form(
-              key: _form,
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(_editingId == null ? 'Add rental' : 'Edit rental',
-                        style: const TextStyle(
-                            fontSize: 24, fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 16),
-                    _field(_title, 'Item name',
-                        maxLength: 160,
-                        validator: (v) => v == null || v.trim().isEmpty
-                            ? 'Enter an item name.'
-                            : null),
-                    _field(_description, 'Description',
-                        lines: 3, maxLength: 2000),
-                    _field(_category, 'Category',
-                        maxLength: 60,
-                        validator: (v) => v == null || v.trim().isEmpty
-                            ? 'Enter a category.'
-                            : null),
-                    _field(_quantity, 'Quantity owned', number: true,
-                        validator: (v) {
-                      final n = int.tryParse((v ?? '').trim());
-                      return n == null || n < 1 || n > 10000
-                          ? 'Enter a quantity from 1 to 10,000.'
-                          : null;
-                    }),
-                    _field(_sort, 'Sort order',
+  Widget _editor() {
+    final ImageProvider? photo = _imageBytes != null
+        ? MemoryImage(_imageBytes!)
+        : _imageUrl.text.trim().isNotEmpty
+            ? NetworkImage(_imageUrl.text.trim()) as ImageProvider
+            : null;
+    return Form(
+      key: _form,
+      child: AdminEditorCard(
+        title: _editingId == null ? 'Add rental' : 'Edit rental',
+        onClose: _busy ? null : _close,
+        saveLabel: _busy ? 'Saving...' : 'Save rental',
+        onSave: _busy ? null : _save,
+        children: [
+          _field(_title, 'Name',
+              maxLength: 160,
+              validator: (v) => v == null || v.trim().isEmpty
+                  ? 'Enter an item name.'
+                  : null),
+          _field(_description, 'Description', lines: 3, maxLength: 2000),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+                flex: 3,
+                child: _field(_category, 'Category',
+                    maxLength: 60,
+                    validator: (v) => v == null || v.trim().isEmpty
+                        ? 'Enter a category.'
+                        : null)),
+            const SizedBox(width: 12),
+            Expanded(
+                flex: 2,
+                child:
+                    _field(_quantity, 'Owned', number: true, validator: (v) {
+                  final n = int.tryParse((v ?? '').trim());
+                  return n == null || n < 1 || n > 10000
+                      ? 'Enter a quantity from 1 to 10,000.'
+                      : null;
+                })),
+          ]),
+          SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Show on the website'),
+              value: _isActive,
+              onChanged: (v) => setState(() => _isActive = v)),
+          AdminFieldGroup(title: 'Price', children: [
+            DropdownButtonFormField<String>(
+                initialValue: _priceMode,
+                key: ValueKey('$_editingId-$_priceMode'),
+                decoration: const InputDecoration(labelText: 'Pricing'),
+                items: const [
+                  DropdownMenuItem(
+                      value: 'quote', child: Text('Contact for a quote')),
+                  DropdownMenuItem(value: 'price', child: Text('Set a price'))
+                ],
+                onChanged: (value) =>
+                    setState(() => _priceMode = value ?? 'quote')),
+            if (_priceMode == 'price') ...[
+              const SizedBox(height: 14),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(
+                    child: _field(_price, 'Price (USD)',
                         number: true,
-                        validator: (v) => int.tryParse((v ?? '').trim()) == null
-                            ? 'Enter a whole number.'
-                            : null),
-                    _field(_productUrl, 'Manufacturer / product URL (optional)',
-                        maxLength: 2048, validator: _urlValidator),
-                    _field(_imageUrl, 'Photo URL (optional)',
-                        maxLength: 2048, validator: _urlValidator),
-                    if (_imageBytes != null)
-                      Image.memory(_imageBytes!,
-                          height: 180, fit: BoxFit.contain)
-                    else if (_imageUrl.text.trim().isNotEmpty)
-                      Image.network(_imageUrl.text.trim(),
-                          height: 180,
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, __, ___) =>
-                              const Text('Photo could not be loaded.')),
-                    Wrap(spacing: 10, children: [
-                      OutlinedButton.icon(
-                          onPressed: _pickImage,
-                          icon: const Icon(Icons.photo),
-                          label: const Text('Upload photo')),
-                      TextButton(
-                          onPressed: () => setState(() {
-                                _imageBytes = null;
-                                _imageDataUrl = null;
-                                _imageUrl.clear();
-                                _imageStoragePath = '';
-                              }),
-                          child: const Text('Remove photo'))
-                    ]),
-                    const SizedBox(height: 18),
-                    DropdownButtonFormField<String>(
-                        initialValue: _priceMode,
-                        key: ValueKey('$_editingId-$_priceMode'),
-                        decoration: const InputDecoration(
-                            labelText: 'Pricing', border: OutlineInputBorder()),
-                        items: const [
-                          DropdownMenuItem(
-                              value: 'quote', child: Text('Contact For Quote')),
-                          DropdownMenuItem(
-                              value: 'price', child: Text('Enter a price'))
-                        ],
-                        onChanged: (value) =>
-                            setState(() => _priceMode = value ?? 'quote')),
-                    const SizedBox(height: 14),
-                    if (_priceMode == 'price') ...[
-                      _field(_price, 'Price (USD)',
-                          number: true,
-                          validator: (v) => rentalPriceCents(v ?? '') == null
-                              ? 'Enter a non-negative price with up to 2 decimal places.'
-                              : null),
-                      _field(_priceUnit,
-                          'Price unit (optional, e.g. per day or per setup)',
-                          maxLength: 80),
-                    ],
-                    SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Visible on the website'),
-                        value: _isActive,
-                        onChanged: (v) => setState(() => _isActive = v)),
-                    const SizedBox(height: 14),
-                    Wrap(spacing: 10, runSpacing: 10, children: [
-                      ElevatedButton.icon(
-                          onPressed: _save,
-                          icon: const Icon(Icons.save),
-                          label: const Text('Save rental')),
-                      OutlinedButton(
-                          onPressed: () => _edit(null),
-                          child: const Text('New rental'))
-                    ]),
-                  ]))));
+                        validator: (v) => rentalPriceCents(v ?? '') == null
+                            ? 'Enter a price such as 75 or 75.50.'
+                            : null)),
+                const SizedBox(width: 12),
+                Expanded(
+                    child: _field(_priceUnit, 'Per (optional)',
+                        helper: 'For example, per day', maxLength: 80)),
+              ]),
+            ],
+          ]),
+          AdminFieldGroup(title: 'Photo', children: [
+            Row(children: [
+              AdminThumb(icon: Icons.speaker, image: photo),
+              const SizedBox(width: 14),
+              Expanded(
+                  child: Wrap(spacing: 4, runSpacing: 4, children: [
+                ElevatedButton(
+                    onPressed: _pickImage,
+                    child:
+                        Text(photo == null ? 'Upload photo' : 'Replace photo')),
+                if (photo != null)
+                  TextButton(
+                      onPressed: () => setState(() {
+                            _imageBytes = null;
+                            _imageDataUrl = null;
+                            _imageUrl.clear();
+                            _imageStoragePath = '';
+                          }),
+                      child: const Text('Remove'))
+              ])),
+            ]),
+            const SizedBox(height: 14),
+            _field(_imageUrl, 'Or use a photo from the web (optional)',
+                maxLength: 2048, validator: _urlValidator),
+          ]),
+          AdminFieldGroup(title: 'More', children: [
+            _field(_productUrl, 'Manufacturer or product page (optional)',
+                maxLength: 2048, validator: _urlValidator),
+            _field(_sort, 'Order on the page',
+                helper: 'Lower numbers come first.',
+                number: true,
+                validator: (v) => int.tryParse((v ?? '').trim()) == null
+                    ? 'Enter a whole number.'
+                    : null),
+          ]),
+        ],
+      ),
+    );
+  }
 
   Widget _list() => StreamBuilder<List<RentalItem>>(
       stream: _items,
+      initialData: _items.latest,
       builder: (context, snapshot) {
-        if (snapshot.hasError)
-          return const Card(
-              child: Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text(
-                      'Could not load rentals. Please reopen the editor.')));
-        if (!snapshot.hasData)
-          return const Center(child: CircularProgressIndicator());
-        final items = snapshot.data!;
+        if (snapshot.hasError) {
+          return const AdminEmptyState(
+              icon: Icons.error_outline,
+              title: 'Rentals could not be loaded',
+              body: 'Go back to Admin and open Rentals again.');
+        }
+        final items = snapshot.data;
+        if (items == null) return const AdminLoading();
+        if (items.isEmpty) {
+          return const AdminEmptyState(
+              icon: Icons.speaker,
+              title: 'No rentals yet',
+              body: 'Add your first piece of gear.');
+        }
+        final categories = <String, List<RentalItem>>{};
+        for (final item in items) {
+          categories.putIfAbsent(item.category, () => []).add(item);
+        }
         return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: Text('Rental inventory',
-                      style: TextStyle(
-                          fontSize: 24, fontWeight: FontWeight.bold))),
-              if (items.isEmpty)
-                const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: Text('No rental items yet. Add your first item.')),
-              for (final item in items)
-                Card(
-                    color: Colors.black.withValues(alpha: .45),
-                    child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(item.title,
-                                  style: const TextStyle(
-                                      fontSize: 19,
-                                      fontWeight: FontWeight.bold)),
-                              const SizedBox(height: 6),
-                              Text(
-                                  '${item.category} · ${item.quantity} owned · ${item.isActive ? 'Visible' : 'Hidden'} · Sort: ${item.sortOrder}'),
-                              const SizedBox(height: 6),
-                              Text(item.priceLabel),
-                              const SizedBox(height: 10),
-                              Wrap(spacing: 10, children: [
-                                ElevatedButton(
-                                    onPressed: () => _edit(item),
-                                    child: const Text('Edit')),
-                                OutlinedButton(
-                                    onPressed: () => _delete(item),
-                                    child: const Text('Delete'))
-                              ]),
-                            ]))),
+              for (final category in categories.entries)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  child: AdminListCard(title: category.key, children: [
+                    for (final item in category.value)
+                      AdminRow(
+                        leading: AdminThumb(
+                            icon: Icons.speaker,
+                            image: item.imageUrl.isEmpty
+                                ? null
+                                : NetworkImage(item.imageUrl)),
+                        title: item.title,
+                        pill: item.isActive
+                            ? null
+                            : const AdminPill.visibility(visible: false),
+                        details: [
+                          '${item.quantity} owned, ${item.priceMode == 'price' ? item.priceLabel : 'quote only'}'
+                        ],
+                        selected: _editing && _editingId == item.id,
+                        onTap: () => _edit(item),
+                        trailing: [
+                          IconButton(
+                              tooltip: 'Delete',
+                              onPressed: () => _delete(item),
+                              icon: const Icon(Icons.delete_outline,
+                                  color: PlutoColors.muted))
+                        ],
+                      ),
+                  ]),
+                ),
             ]);
       });
 
@@ -388,43 +414,39 @@ class _RentalsAdminPanelState extends State<RentalsAdminPanel> {
   Widget build(BuildContext context) => FutureBuilder<void>(
       future: _initialization,
       builder: (context, snapshot) {
-        if (snapshot.hasError)
+        if (snapshot.hasError) {
           return Center(
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('Could not initialize rental inventory.'),
-            TextButton(
-                onPressed: () => setState(
-                    () => _initialization = _repository.seedInitialInventory()),
-                child: const Text('Retry'))
-          ]));
-        if (snapshot.connectionState != ConnectionState.done)
+              child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: AdminEmptyState(
+                icon: Icons.error_outline,
+                title: 'Rentals could not be loaded',
+                action: OutlinedButton(
+                    onPressed: () => setState(() => _initialization =
+                        _repository.seedInitialInventory()),
+                    child: const Text('Try again'))),
+          ));
+        }
+        if (snapshot.connectionState != ConnectionState.done) {
           return const Center(child: CircularProgressIndicator());
+        }
         return Stack(children: [
           AbsorbPointer(
               absorbing: _busy,
-              child: Center(
-                  child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1200),
-                      child: LayoutBuilder(
-                          builder: (context, constraints) => ListView(
-                                  controller: _scroll,
-                                  padding: const EdgeInsets.all(16),
-                                  children: [
-                                    if (constraints.maxWidth >= 1000)
-                                      Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Expanded(child: _editor()),
-                                            const SizedBox(width: 16),
-                                            Expanded(child: _list())
-                                          ])
-                                    else ...[
-                                      _editor(),
-                                      const SizedBox(height: 16),
-                                      _list()
-                                    ],
-                                  ]))))),
+              child: AdminSplitView(
+                  controller: _scroll,
+                  header: AdminPageHeader(
+                      title: 'Rentals',
+                      description: 'The gear listed at pluto.events/rentals.',
+                      onBack: () => context.go('/admin'),
+                      actions: [
+                        FilledButton.icon(
+                            onPressed: () => _edit(null),
+                            icon: const Icon(Icons.add),
+                            label: const Text('Add rental'))
+                      ]),
+                  list: _list(),
+                  editor: _editing ? _editor() : null)),
           if (_busy) const Center(child: CircularProgressIndicator())
         ]);
       });

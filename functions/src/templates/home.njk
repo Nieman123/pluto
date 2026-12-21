@@ -24,7 +24,6 @@
     <div class="hero-shade"></div>
     <div class="hero-inner">
       <div class="hero-content">
-        <p class="eyebrow">Pluto Events</p>
         <h1 id="home-title">Underground parties and campouts</h1>
         <p class="hero-copy">Immersive nights built around heavy sound, local art and the community that makes them.<span class="hero-place">Asheville, NC and surrounding areas</span></p>
         <div class="hero-actions">
@@ -57,7 +56,7 @@
           {% if event.flyerImageUrl %}
             <img class="deferred-event-image" src="/assets/images/pluto-logo.webp" data-deferred-src="{{ event.flyerImageUrl }}" width="900" height="1200" alt="{{ event.title }} event artwork" loading="lazy" decoding="async" fetchpriority="low">
           {% else %}
-            <div class="event-art-fallback" aria-hidden="true">PLUTO</div>
+            <div class="event-art-fallback" aria-hidden="true"><img src="/assets/images/pluto-logo.webp" width="96" height="96" alt="" loading="lazy"></div>
           {% endif %}
           <div class="event-card-body">
             <h3 id="event-{{ loop.index }}-title">{% if event.ticketUrl %}<a class="event-card-link" href="{{ event.ticketUrl }}">{{ event.title }}</a>{% else %}{{ event.title }}{% endif %}</h3>

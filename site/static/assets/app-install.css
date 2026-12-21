@@ -14,7 +14,7 @@
 .app-install-icon { border-radius: 18px; background: #100d14; padding: 8px; }
 .app-install-copy h2 { font-size: clamp(1.45rem, 3vw, 2rem); margin-bottom: 7px; }
 .app-install-copy p { margin: 0 0 8px; }
-.app-install-copy .text-link, .checkout-install .text-link { display: inline-block; padding-block: 8px; font-size: .85rem; }
+.app-install-copy .text-link, .checkout-install .text-link { display: inline-flex; padding-block: 8px; font-size: .85rem; }
 .app-store-buttons { --store-badge-height: 44px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .app-store-button { display: block; border-radius: 6px; }
 .app-store-apple { display: block; height: var(--store-badge-height); width: auto; }
@@ -72,7 +72,6 @@
 .app-landing-features .section-heading .text-link { justify-self: end; }
 .app-feature-list { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px; border-top: 1px solid var(--hairline); }
 .app-feature-list li { padding-top: 24px; }
-.app-feature-list span { display: block; margin-bottom: 16px; color: var(--orange); font: .8rem "Source Code Pro", monospace; }
 .app-feature-list h3 { font-size: 1.25rem; }
 .app-feature-list p { margin: 0; max-width: 36ch; }
 

@@ -12,14 +12,16 @@ import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'festival_admin_panel.dart';
-import 'link_box.dart';
 import 'links_repository.dart';
 import 'public_media_repository.dart';
 import 'rentals_admin_panel.dart';
+import 'src/admin/admin_ui.dart';
 import 'src/background/pluto_background.dart';
+import 'src/festival/replay_stream.dart';
 import 'src/html_open_link.dart';
 import 'src/native_environment.dart';
 import 'src/nav_bar/nav_bar.dart';
+import 'src/theme/pluto_ui.dart';
 import 'user_profile_repository.dart';
 
 enum AdminSection {
@@ -64,15 +66,15 @@ extension AdminSectionX on AdminSection {
   String get description {
     switch (this) {
       case AdminSection.festivals:
-        return 'Set up festival hubs: lineup, schedule, info, updates, who can see what, and ticket links.';
+        return 'Lineups, schedules, maps, updates and who can see them.';
       case AdminSection.events:
-        return 'Create event pages and manage ticketed, RSVP and free events in Event Studio.';
+        return 'Event pages, tickets, orders and door check-in.';
       case AdminSection.rentals:
-        return 'Manage rental equipment, quantities, photos, and pricing.';
+        return 'Equipment, quantities, photos and pricing.';
       case AdminSection.rewards:
-        return 'Manage rewards shop items and event QR code point flows.';
+        return 'Reward shop items and the QR codes that award points.';
       case AdminSection.links:
-        return 'Edit the buttons and sections displayed on the links page.';
+        return 'The buttons and sections on the links page.';
     }
   }
 
@@ -92,6 +94,12 @@ extension AdminSectionX on AdminSection {
   }
 }
 
+/// Which form is open. Only one at a time.
+enum _AdminEditor { reward, eventQr, link }
+
+/// The three jobs on the Rewards page.
+enum _RewardsView { shop, qrCodes, claims }
+
 class AdminPage extends StatefulWidget {
   const AdminPage({
     Key? key,
@@ -109,6 +117,23 @@ class _AdminPageState extends State<AdminPage> {
   final UserProfileRepository _profileRepository = UserProfileRepository();
   final PublicMediaRepository _publicMediaRepository = PublicMediaRepository();
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+
+  // Replayed so the list keeps its rows when a form opens or closes beside it.
+  final List<ReplayStream<Object?>> _replays = <ReplayStream<Object?>>[];
+  late final ReplayStream<List<RewardItem>> _rewardItems =
+      _replay(_watchRewardItems());
+  late final ReplayStream<List<LinksPageItem>> _linkItems =
+      _replay(_linksRepository.watchItems(onlyActive: false));
+  late final ReplayStream<List<EventQrCode>> _eventQrCodes =
+      _replay(_watchEventQrCodes());
+  late final ReplayStream<List<EventQrClaimRecord>> _eventQrClaims =
+      _replay(_profileRepository.watchRecentEventQrClaims());
+
+  ReplayStream<T> _replay<T>(Stream<T> source) {
+    final ReplayStream<T> stream = ReplayStream<T>(source);
+    _replays.add(stream);
+    return stream;
+  }
 
   final TextEditingController _rewardNameController = TextEditingController();
   final TextEditingController _rewardDescriptionController =
@@ -153,7 +178,8 @@ class _AdminPageState extends State<AdminPage> {
   bool _linkIsActive = true;
   bool _linkIsImageCircular = false;
   bool _isSavingLinkItem = false;
-  String _statusMessage = '';
+  _AdminEditor? _editor;
+  _RewardsView _rewardsView = _RewardsView.shop;
 
   @override
   void initState() {
@@ -163,6 +189,9 @@ class _AdminPageState extends State<AdminPage> {
 
   @override
   void dispose() {
+    for (final ReplayStream<Object?> stream in _replays) {
+      stream.close();
+    }
     _rewardNameController.dispose();
     _rewardDescriptionController.dispose();
     _rewardPointsCostController.dispose();
@@ -181,17 +210,51 @@ class _AdminPageState extends State<AdminPage> {
     super.dispose();
   }
 
-  InputDecoration _inputDecoration(String labelText) {
-    return InputDecoration(
-      labelText: labelText,
-      labelStyle: const TextStyle(color: Colors.white70),
-      border: const OutlineInputBorder(),
-      enabledBorder: const OutlineInputBorder(
-        borderSide: BorderSide(color: Colors.white54),
+  /// Confirms what just happened, or says what to fix.
+  void _say(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _closeEditor() => setState(() => _editor = null);
+
+  Widget _field(
+    TextEditingController controller,
+    String label, {
+    String? helper,
+    int lines = 1,
+    bool number = false,
+    TextInputType? keyboardType,
+    ValueChanged<String>? onChanged,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: TextField(
+        controller: controller,
+        minLines: lines,
+        maxLines: lines == 1 ? 1 : lines + 3,
+        keyboardType: number ? TextInputType.number : keyboardType,
+        onChanged: onChanged,
+        decoration: InputDecoration(labelText: label, helperText: helper),
       ),
-      focusedBorder: const OutlineInputBorder(
-        borderSide: BorderSide(color: Colors.white),
-      ),
+    );
+  }
+
+  Widget _switch({
+    required String title,
+    String? subtitle,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(title),
+      subtitle: subtitle == null
+          ? null
+          : Text(subtitle, style: const TextStyle(color: PlutoColors.muted)),
+      value: value,
+      onChanged: onChanged,
     );
   }
 
@@ -231,15 +294,14 @@ class _AdminPageState extends State<AdminPage> {
     final Uint8List? fileBytes = file.bytes;
     if (fileBytes == null) {
       setState(() {
-        _statusMessage = 'Unable to read reward image bytes.';
+        _say('That image could not be read. Try another file.');
       });
       return;
     }
 
     if (fileBytes.lengthInBytes > 900000) {
       setState(() {
-        _statusMessage =
-            'Reward image too large for Firestore document storage.';
+        _say('Reward images must be 900 KB or smaller.');
       });
       return;
     }
@@ -247,7 +309,7 @@ class _AdminPageState extends State<AdminPage> {
     final String mimeType = _mimeTypeForExtension(file.extension ?? '');
     setState(() {
       _rewardImageDataUrl = encodeDataUrl(bytes: fileBytes, mimeType: mimeType);
-      _statusMessage = 'Reward image selected.';
+      _say('Image added. Save the reward to keep it.');
     });
   }
 
@@ -255,7 +317,7 @@ class _AdminPageState extends State<AdminPage> {
     final String rewardName = _rewardNameController.text.trim();
     if (rewardName.isEmpty) {
       setState(() {
-        _statusMessage = 'Reward name is required.';
+        _say('Give the reward a name.');
       });
       return;
     }
@@ -264,8 +326,7 @@ class _AdminPageState extends State<AdminPage> {
         int.tryParse(_rewardPointsCostController.text.trim());
     if (pointsCost == null || pointsCost <= 0) {
       setState(() {
-        _statusMessage =
-            'Reward Pluto Points cost must be a number greater than 0.';
+        _say('The cost must be a whole number above 0.');
       });
       return;
     }
@@ -276,8 +337,7 @@ class _AdminPageState extends State<AdminPage> {
       inventory = int.tryParse(inventoryText);
       if (inventory == null || inventory < 0) {
         setState(() {
-          _statusMessage =
-              'Inventory must be a non-negative number or left blank.';
+          _say('Stock must be 0 or more, or blank for unlimited.');
         });
         return;
       }
@@ -285,7 +345,6 @@ class _AdminPageState extends State<AdminPage> {
 
     setState(() {
       _isSavingReward = true;
-      _statusMessage = '';
     });
 
     try {
@@ -322,15 +381,16 @@ class _AdminPageState extends State<AdminPage> {
         return;
       }
       setState(() {
-        _editingRewardId = rewardDoc.id;
-        _statusMessage = 'Reward item saved.';
+        _editingRewardId = null;
+        _editor = null;
+        _say('Reward saved.');
       });
     } catch (error) {
       if (!mounted) {
         return;
       }
       setState(() {
-        _statusMessage = 'Failed to save reward item: $error';
+        _say('Could not save the reward: $error');
       });
     } finally {
       if (mounted) {
@@ -342,27 +402,13 @@ class _AdminPageState extends State<AdminPage> {
   }
 
   Future<void> _deleteRewardItem(RewardItem rewardItem) async {
-    final bool? shouldDelete = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: const Text('Delete Reward Item?'),
-          content: Text('Delete "${rewardItem.name}" from rewardItems?'),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Delete'),
-            ),
-          ],
-        );
-      },
+    final bool shouldDelete = await confirmAdminDelete(
+      context,
+      title: 'Delete this reward?',
+      body: '"${rewardItem.name}" leaves the reward shop. Past redemptions stay in '
+          'members\' history.',
     );
-
-    if (shouldDelete != true) {
+    if (!shouldDelete) {
       return;
     }
 
@@ -372,24 +418,26 @@ class _AdminPageState extends State<AdminPage> {
         return;
       }
 
-      if (_editingRewardId == rewardItem.id) {
-        _startNewRewardItem();
-      }
       setState(() {
-        _statusMessage = 'Reward item deleted.';
+        if (_editingRewardId == rewardItem.id) {
+          _editingRewardId = null;
+          _editor = null;
+        }
+        _say('Reward deleted.');
       });
     } catch (error) {
       if (!mounted) {
         return;
       }
       setState(() {
-        _statusMessage = 'Failed to delete reward item: $error';
+        _say('Could not delete the reward: $error');
       });
     }
   }
 
   void _editRewardItem(RewardItem rewardItem) {
     setState(() {
+      _editor = _AdminEditor.reward;
       _editingRewardId = rewardItem.id;
       _rewardNameController.text = rewardItem.name;
       _rewardDescriptionController.text = rewardItem.description;
@@ -398,12 +446,12 @@ class _AdminPageState extends State<AdminPage> {
       _rewardCategoryController.text = rewardItem.category;
       _rewardIsActive = rewardItem.isActive;
       _rewardImageDataUrl = rewardItem.imageDataUrl;
-      _statusMessage = 'Editing reward "${rewardItem.name}".';
     });
   }
 
   void _startNewRewardItem() {
     setState(() {
+      _editor = _AdminEditor.reward;
       _editingRewardId = null;
       _rewardNameController.clear();
       _rewardDescriptionController.clear();
@@ -412,7 +460,6 @@ class _AdminPageState extends State<AdminPage> {
       _rewardCategoryController.clear();
       _rewardIsActive = true;
       _rewardImageDataUrl = '';
-      _statusMessage = 'New reward item form ready.';
     });
   }
 
@@ -430,14 +477,14 @@ class _AdminPageState extends State<AdminPage> {
     final Uint8List? fileBytes = file.bytes;
     if (fileBytes == null) {
       setState(() {
-        _statusMessage = 'Unable to read link image bytes.';
+        _say('That image could not be read. Try another file.');
       });
       return;
     }
 
     if (fileBytes.lengthInBytes > PublicMediaRepository.maxImageBytes) {
       setState(() {
-        _statusMessage = 'Link images must be 5 MB or smaller.';
+        _say('Link images must be 5 MB or smaller.');
       });
       return;
     }
@@ -448,7 +495,7 @@ class _AdminPageState extends State<AdminPage> {
       _linkImageUrlController.clear();
       _linkAssetImagePath = '';
       _linkImageUploadPending = true;
-      _statusMessage = 'Links page image selected.';
+      _say('Image added. Save the link to keep it.');
     });
   }
 
@@ -457,13 +504,13 @@ class _AdminPageState extends State<AdminPage> {
     final String url = _linkUrlController.text.trim();
     if (title.isEmpty) {
       setState(() {
-        _statusMessage = 'Links page item title is required.';
+        _say('Give the link a title.');
       });
       return;
     }
     if (url.isEmpty) {
       setState(() {
-        _statusMessage = 'Links page item URL is required.';
+        _say('Add the web address this link opens.');
       });
       return;
     }
@@ -472,7 +519,7 @@ class _AdminPageState extends State<AdminPage> {
         int.tryParse(_linkSectionOrderController.text.trim());
     if (sectionOrder == null) {
       setState(() {
-        _statusMessage = 'Section order must be a number.';
+        _say('Section order must be a number.');
       });
       return;
     }
@@ -480,14 +527,13 @@ class _AdminPageState extends State<AdminPage> {
     final int? sortOrder = int.tryParse(_linkSortOrderController.text.trim());
     if (sortOrder == null) {
       setState(() {
-        _statusMessage = 'Link sort order must be a number.';
+        _say('Link order must be a number.');
       });
       return;
     }
 
     setState(() {
       _isSavingLinkItem = true;
-      _statusMessage = '';
     });
 
     try {
@@ -507,7 +553,7 @@ class _AdminPageState extends State<AdminPage> {
         imageStoragePath = upload.storagePath;
       }
 
-      final String linkId = await _linksRepository.saveItem(
+      await _linksRepository.saveItem(
         id: documentId,
         title: title,
         url: url,
@@ -527,19 +573,20 @@ class _AdminPageState extends State<AdminPage> {
         return;
       }
       setState(() {
-        _editingLinkItemId = linkId;
+        _editingLinkItemId = null;
+        _editor = null;
         _linkImageDataUrl = imageDataUrl;
         _linkImageUrlController.text = imageUrl;
         _linkImageStoragePath = imageStoragePath;
         _linkImageUploadPending = false;
-        _statusMessage = 'Links page item saved.';
+        _say('Link saved.');
       });
     } catch (error) {
       if (!mounted) {
         return;
       }
       setState(() {
-        _statusMessage = 'Failed to save links page item: $error';
+        _say('Could not save the link: $error');
       });
     } finally {
       if (mounted) {
@@ -551,27 +598,13 @@ class _AdminPageState extends State<AdminPage> {
   }
 
   Future<void> _deleteLinkItem(LinksPageItem item) async {
-    final bool? shouldDelete = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: const Text('Delete Links Page Item?'),
-          content: Text('Delete "${item.title}" from linksPageItems?'),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Delete'),
-            ),
-          ],
-        );
-      },
+    final bool shouldDelete = await confirmAdminDelete(
+      context,
+      title: 'Delete this link?',
+      body: '"${item.title}" is removed from the links page. To keep it for later, '
+          'edit it and turn off "Show on the links page" instead.',
     );
-
-    if (shouldDelete != true) {
+    if (!shouldDelete) {
       return;
     }
 
@@ -580,24 +613,26 @@ class _AdminPageState extends State<AdminPage> {
       if (!mounted) {
         return;
       }
-      if (_editingLinkItemId == item.id) {
-        _startNewLinkItem();
-      }
       setState(() {
-        _statusMessage = 'Links page item deleted.';
+        if (_editingLinkItemId == item.id) {
+          _editingLinkItemId = null;
+          _editor = null;
+        }
+        _say('Link deleted.');
       });
     } catch (error) {
       if (!mounted) {
         return;
       }
       setState(() {
-        _statusMessage = 'Failed to delete links page item: $error';
+        _say('Could not delete the link: $error');
       });
     }
   }
 
   void _editLinkItem(LinksPageItem item) {
     setState(() {
+      _editor = _AdminEditor.link;
       _editingLinkItemId = item.id;
       _linkTitleController.text = item.title;
       _linkUrlController.text = item.url;
@@ -612,12 +647,12 @@ class _AdminPageState extends State<AdminPage> {
       _linkIconCodePoint = item.iconCodePoint;
       _linkIsActive = item.isActive;
       _linkIsImageCircular = item.isImageCircular;
-      _statusMessage = 'Editing links page item "${item.title}".';
     });
   }
 
   void _startNewLinkItem() {
     setState(() {
+      _editor = _AdminEditor.link;
       _editingLinkItemId = null;
       _linkTitleController.clear();
       _linkUrlController.clear();
@@ -632,39 +667,7 @@ class _AdminPageState extends State<AdminPage> {
       _linkIconCodePoint = Icons.link.codePoint;
       _linkIsActive = true;
       _linkIsImageCircular = false;
-      _statusMessage = 'New links page item form ready.';
     });
-  }
-
-  Widget _buildLinkPreview() {
-    final String previewTitle = _linkTitleController.text.trim().isEmpty
-        ? 'LINK PREVIEW'
-        : _linkTitleController.text.trim();
-    final String previewUrl = _linkUrlController.text.trim().isEmpty
-        ? 'https://pluto.events/links'
-        : _linkUrlController.text.trim();
-
-    final Uint8List? imageBytes = decodeDataUrl(_linkImageDataUrl);
-    final ImageProvider? imageProvider;
-    if (imageBytes != null) {
-      imageProvider = MemoryImage(imageBytes);
-    } else if (_linkImageUrlController.text.trim().isNotEmpty) {
-      imageProvider = NetworkImage(_linkImageUrlController.text.trim());
-    } else if (_linkAssetImagePath.isNotEmpty) {
-      imageProvider = AssetImage(_linkAssetImagePath);
-    } else {
-      imageProvider = null;
-    }
-
-    return AbsorbPointer(
-      child: LinkBox(
-        icon: iconForLinksCodePoint(_linkIconCodePoint),
-        image: imageProvider,
-        text: previewTitle,
-        url: previewUrl,
-        isImageCircular: _linkIsImageCircular,
-      ),
-    );
   }
 
   String _generateEventQrCodeValue() {
@@ -699,7 +702,7 @@ class _AdminPageState extends State<AdminPage> {
     final String eventName = _eventQrNameController.text.trim();
     if (eventName.isEmpty) {
       setState(() {
-        _statusMessage = 'Event name is required for the QR code.';
+        _say('Give the QR code an event name.');
       });
       return;
     }
@@ -708,8 +711,7 @@ class _AdminPageState extends State<AdminPage> {
         int.tryParse(_eventQrPointsController.text.trim());
     if (pointsAwarded == null || pointsAwarded <= 0) {
       setState(() {
-        _statusMessage =
-            'Pluto Points awarded must be a number greater than 0.';
+        _say('Points must be a whole number above 0.');
       });
       return;
     }
@@ -718,22 +720,20 @@ class _AdminPageState extends State<AdminPage> {
         _eventQrCodeController.text.trim().toUpperCase();
     if (normalizedCode.isEmpty) {
       setState(() {
-        _statusMessage = 'QR code value is required.';
+        _say('The QR code needs a code value.');
       });
       return;
     }
 
     if (_eventQrTicketRequired && _eventQrTicketingEventId.isEmpty) {
       setState(() {
-        _statusMessage =
-            'Choose the ticketed event, or turn off "Ticket holders only" for a walk-in event.';
+        _say('Choose the ticketed event, or turn off "Ticket holders only" for a walk-in event.');
       });
       return;
     }
 
     setState(() {
       _isSavingEventQr = true;
-      _statusMessage = '';
     });
 
     try {
@@ -752,8 +752,7 @@ class _AdminPageState extends State<AdminPage> {
           return;
         }
         setState(() {
-          _statusMessage =
-              'That QR code value is already used by another event QR record.';
+          _say('Another QR code already uses that value. Generate a new one.');
           _isSavingEventQr = false;
         });
         return;
@@ -788,16 +787,17 @@ class _AdminPageState extends State<AdminPage> {
         return;
       }
       setState(() {
-        _editingEventQrId = eventQrDoc.id;
+        _editingEventQrId = null;
+        _editor = null;
         _eventQrCodeController.text = normalizedCode;
-        _statusMessage = 'Event QR code saved.';
+        _say('QR code saved.');
       });
     } catch (error) {
       if (!mounted) {
         return;
       }
       setState(() {
-        _statusMessage = 'Failed to save event QR code: $error';
+        _say('Could not save the QR code: $error');
       });
     } finally {
       if (mounted) {
@@ -809,30 +809,13 @@ class _AdminPageState extends State<AdminPage> {
   }
 
   Future<void> _deleteEventQrCode(EventQrCode eventQrCode) async {
-    final bool? shouldDelete = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: const Text('Delete Event QR?'),
-          content: Text(
-            'Delete QR for "${eventQrCode.eventName}"? '
-            'This keeps past user Pluto Points history but removes this code.',
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Delete'),
-            ),
-          ],
-        );
-      },
+    final bool shouldDelete = await confirmAdminDelete(
+      context,
+      title: 'Delete this QR code?',
+      body: 'The code for "${eventQrCode.eventName}" stops working. Points people '
+          'already earned stay in their history.',
     );
-
-    if (shouldDelete != true) {
+    if (!shouldDelete) {
       return;
     }
 
@@ -841,18 +824,19 @@ class _AdminPageState extends State<AdminPage> {
       if (!mounted) {
         return;
       }
-      if (_editingEventQrId == eventQrCode.id) {
-        _startNewEventQrCode();
-      }
       setState(() {
-        _statusMessage = 'Event QR code deleted.';
+        if (_editingEventQrId == eventQrCode.id) {
+          _editingEventQrId = null;
+          _editor = null;
+        }
+        _say('QR code deleted.');
       });
     } catch (error) {
       if (!mounted) {
         return;
       }
       setState(() {
-        _statusMessage = 'Failed to delete event QR code: $error';
+        _say('Could not delete the QR code: $error');
       });
     }
   }
@@ -863,7 +847,7 @@ class _AdminPageState extends State<AdminPage> {
       return;
     }
     setState(() {
-      _statusMessage = 'Copied QR code value to clipboard.';
+      _say('Code copied.');
     });
   }
 
@@ -871,7 +855,7 @@ class _AdminPageState extends State<AdminPage> {
     final String normalizedCode = eventQrCode.code.trim();
     if (normalizedCode.isEmpty) {
       setState(() {
-        _statusMessage = 'QR code value is empty. Nothing to download.';
+        _say('This QR code has no value to download.');
       });
       return;
     }
@@ -890,7 +874,7 @@ class _AdminPageState extends State<AdminPage> {
           return;
         }
         setState(() {
-          _statusMessage = 'Failed to generate QR image bytes.';
+          _say('The QR image could not be created.');
         });
         return;
       }
@@ -911,11 +895,11 @@ class _AdminPageState extends State<AdminPage> {
       }
       setState(() {
         if (kIsWeb) {
-          _statusMessage = 'QR code download started.';
+          _say('QR code download started.');
         } else if (savedPath == null || savedPath.isEmpty) {
-          _statusMessage = 'QR code download canceled.';
+          _say('Download cancelled.');
         } else {
-          _statusMessage = 'QR code saved to $savedPath';
+          _say('QR code saved to $savedPath');
         }
       });
     } catch (error) {
@@ -923,13 +907,14 @@ class _AdminPageState extends State<AdminPage> {
         return;
       }
       setState(() {
-        _statusMessage = 'Failed to download QR code: $error';
+        _say('Could not download the QR code: $error');
       });
     }
   }
 
   void _editEventQrCode(EventQrCode eventQrCode) {
     setState(() {
+      _editor = _AdminEditor.eventQr;
       _editingEventQrId = eventQrCode.id;
       _eventQrNameController.text = eventQrCode.eventName;
       _eventQrCodeController.text = eventQrCode.code;
@@ -938,12 +923,12 @@ class _AdminPageState extends State<AdminPage> {
       _eventQrIsActive = eventQrCode.isActive;
       _eventQrTicketRequired = eventQrCode.ticketRequired;
       _eventQrTicketingEventId = eventQrCode.ticketingEventId;
-      _statusMessage = 'Editing QR for "${eventQrCode.eventName}".';
     });
   }
 
   void _startNewEventQrCode() {
     setState(() {
+      _editor = _AdminEditor.eventQr;
       _editingEventQrId = null;
       _eventQrNameController.clear();
       _eventQrCodeController.text = _generateEventQrCodeValue();
@@ -952,469 +937,169 @@ class _AdminPageState extends State<AdminPage> {
       _eventQrIsActive = true;
       _eventQrTicketRequired = true;
       _eventQrTicketingEventId = '';
-      _statusMessage = 'New event QR code form ready.';
     });
   }
 
-  Widget _buildSignedOutState() {
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 600),
-        child: Card(
-          color: Colors.black.withValues(alpha: 0.45),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const Text(
-                  'Sign in required',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'You must sign in before opening the admin editor.',
-                  style: TextStyle(color: Colors.white70),
-                ),
-                const SizedBox(height: 14),
-                ElevatedButton(
-                  onPressed: () => context.go('/sign-on'),
-                  child: const Text('Open Sign In'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildUnauthorizedState(User user) {
-    final String projectId = Firebase.app().options.projectId;
-    final String expectedDocPath = 'adminUsers/${user.uid}';
-
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 760),
-        child: Card(
-          color: Colors.black.withValues(alpha: 0.45),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const Text(
-                  'Admin access denied',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'This user is signed in, but the UID is not present in Firestore at adminUsers/{uid}.',
-                  style: TextStyle(color: Colors.white70),
-                ),
-                const SizedBox(height: 10),
-                SelectableText(
-                  'Project: $projectId',
-                  style: const TextStyle(color: Colors.white),
-                ),
-                SelectableText(
-                  'UID: ${user.uid}',
-                  style: const TextStyle(color: Colors.white),
-                ),
-                SelectableText(
-                  'Expected document: $expectedDocPath',
-                  style: const TextStyle(color: Colors.white),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAdminReadErrorState(User user, Object? error) {
-    final String projectId = Firebase.app().options.projectId;
-    final String expectedDocPath = 'adminUsers/${user.uid}';
-    final String errorMessage;
-    if (error is FirebaseException) {
-      errorMessage =
-          '${error.code}: ${error.message ?? 'Unknown Firestore error'}';
-    } else {
-      errorMessage = error?.toString() ?? 'Unknown error';
-    }
-
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 900),
-        child: Card(
-          color: Colors.black.withValues(alpha: 0.45),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const Text(
-                  'Admin check failed',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'Firestore could not read the admin user document. This is usually a Firestore security rules issue.',
-                  style: TextStyle(color: Colors.white70),
-                ),
-                const SizedBox(height: 10),
-                SelectableText(
-                  'Error: $errorMessage',
-                  style: const TextStyle(color: Colors.white),
-                ),
-                SelectableText(
-                  'Project: $projectId',
-                  style: const TextStyle(color: Colors.white),
-                ),
-                SelectableText(
-                  'UID: ${user.uid}',
-                  style: const TextStyle(color: Colors.white),
-                ),
-                SelectableText(
-                  'Expected document: $expectedDocPath',
-                  style: const TextStyle(color: Colors.white),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  List<Widget> _withVerticalSpacing(List<Widget> children) {
-    final List<Widget> spacedChildren = <Widget>[];
-    for (int index = 0; index < children.length; index++) {
-      if (index > 0) {
-        spacedChildren.add(const SizedBox(height: 16));
-      }
-      spacedChildren.add(children[index]);
-    }
-    return spacedChildren;
-  }
-
-  String _displayNameForUser(User user) {
-    final String explicitName = (user.displayName ?? '').trim();
-    if (explicitName.isNotEmpty) {
-      return explicitName;
-    }
-
-    final String email = (user.email ?? '').trim();
-    if (!email.contains('@')) {
-      return 'Admin';
-    }
-    final String localPart = email.split('@').first.trim();
-    if (localPart.isEmpty) {
-      return 'Admin';
-    }
-    return localPart;
-  }
-
-  // Admin stays dark in either app theme: dark plum buttons, light text.
-  Color _adminFilledButtonBackground(BuildContext context) =>
-      const Color(0xFF2A2136);
-
-  Color _adminFilledButtonForeground(BuildContext context) =>
-      const Color(0xFFF7F2FF);
-
-  ThemeData _adminPageTheme(BuildContext context) {
-    final ThemeData baseTheme = Theme.of(context);
-    // Admin cards and PlutoBackground stay dark in either app theme.
-    const Color filledBackground = Color(0xFF2A2136);
-    const Color filledForeground = Color(0xFFF7F2FF);
-    const Color outlinedForeground = Colors.white;
-    const Color outlinedBorder = Colors.white60;
-    const Color textForeground = Color(0xFFF3EFF7);
-
-    return baseTheme.copyWith(
-      brightness: Brightness.dark,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFF6D55B4),
-        brightness: Brightness.dark,
-      ),
-      textTheme: baseTheme.textTheme.apply(
-        bodyColor: textForeground,
-        displayColor: textForeground,
-      ),
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: filledBackground,
-          foregroundColor: filledForeground,
-          side: const BorderSide(color: Color(0x38D4B2FF)),
-          elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          foregroundColor: outlinedForeground,
-          side: const BorderSide(color: outlinedBorder),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-      ),
-      textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(
-          foregroundColor: textForeground,
-        ),
-      ),
-    );
-  }
-
-  ButtonStyle _adminQuickActionStyle(BuildContext context) {
-    return ElevatedButton.styleFrom(
-      backgroundColor: _adminFilledButtonBackground(context),
-      foregroundColor: _adminFilledButtonForeground(context),
-      elevation: 0,
-      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-      ),
-      side: const BorderSide(color: Color(0x38D4B2FF)),
-    );
-  }
-
-  Widget _buildAdminQuickActionButton(
-    BuildContext context, {
-    required AdminSection section,
-  }) {
-    final Color foregroundColor = _adminFilledButtonForeground(context);
-    final Color secondaryColor = foregroundColor.withValues(alpha: 0.72);
-
-    return SizedBox.expand(
-      child: ElevatedButton(
-        onPressed: () => context.go(section.routePath),
-        style: _adminQuickActionStyle(context),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              Icon(section.icon, size: 34, color: const Color(0xFFD4B2FF)),
-              const SizedBox(height: 12),
-              Text(
-                'Edit ${section.label}',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: foregroundColor,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                section.description,
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: secondaryColor,
-                  fontSize: 13,
-                  height: 1.35,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAdminQuickActions(BuildContext context) {
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        const double spacing = 16;
-        final double buttonWidth = constraints.maxWidth < 760
-            ? constraints.maxWidth
-            : (constraints.maxWidth - spacing) / 2;
-
-        return Wrap(
-          alignment: WrapAlignment.center,
-          spacing: spacing,
-          runSpacing: spacing,
-          children: AdminSection.values
-              .map(
-                (AdminSection section) => SizedBox(
-                  width: buttonWidth,
-                  height: 156,
-                  child: _buildAdminQuickActionButton(
-                    context,
-                    section: section,
-                  ),
-                ),
-              )
-              .toList(),
-        );
-      },
-    );
-  }
-
-  Widget _buildAdminHeaderCard(User user) {
-    final String displayName = _displayNameForUser(user);
-
-    return Card(
-      color: Colors.black.withValues(alpha: 0.45),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          children: <Widget>[
-            Center(
-              child: SizedBox(
-                width: 144,
-                height: 144,
-                child: Image.asset(
-                  'assets/experience/pluto-logo-small.webp',
-                  fit: BoxFit.contain,
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'Welcome back, $displayName',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 30,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Signed in as ${user.email ?? user.uid}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white70),
-            ),
-            const SizedBox(height: 10),
-            const Text(
-              'Admin control panel',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Choose the editor you want to open.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.white70, fontSize: 16),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAdminHome(User user) {
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1200),
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: <Widget>[
-            _buildAdminHeaderCard(user),
-            const SizedBox(height: 14),
-            Card(
-              color: Colors.black.withValues(alpha: 0.45),
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: _buildAdminQuickActions(context),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSectionEditorLayout({
-    required List<Widget> primaryChildren,
-    required List<Widget> secondaryChildren,
+  /// Sign-in, permission and error states share one quiet card.
+  Widget _buildNotice({
+    required String title,
+    required String body,
+    List<String> details = const <String>[],
+    Widget? action,
   }) {
     return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1200),
-        child: LayoutBuilder(
-          builder: (BuildContext context, BoxConstraints constraints) {
-            final Widget primaryPane = Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: _withVerticalSpacing(primaryChildren),
-            );
-            final Widget secondaryPane = Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: _withVerticalSpacing(secondaryChildren),
-            );
-
-            if (constraints.maxWidth < 1100) {
-              final List<Widget> stackedChildren = <Widget>[
-                ...primaryChildren,
-                ...secondaryChildren,
-              ];
-              return ListView(
-                padding: const EdgeInsets.all(16),
-                children: _withVerticalSpacing(stackedChildren),
-              );
-            }
-
-            final bool hasBoundedHeight = constraints.maxHeight.isFinite;
-            final double paneHeight = hasBoundedHeight
-                ? (constraints.maxHeight - 32 >= 200
-                    ? constraints.maxHeight - 32
-                    : 200)
-                : 800;
-
-            return Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Expanded(
-                    flex: 5,
-                    child: SizedBox(
-                      height: paneHeight,
-                      child: SingleChildScrollView(child: primaryPane),
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    flex: 6,
-                    child: SizedBox(
-                      height: paneHeight,
-                      child: SingleChildScrollView(child: secondaryPane),
+                  const SizedBox(height: 8),
+                  Text(
+                    body,
+                    style: const TextStyle(
+                      color: PlutoColors.muted,
+                      height: 1.5,
                     ),
                   ),
+                  if (details.isNotEmpty) const SizedBox(height: 16),
+                  for (final String line in details)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: SelectableText(
+                        line,
+                        style: const TextStyle(fontSize: 13, height: 1.4),
+                      ),
+                    ),
+                  if (action != null) ...<Widget>[
+                    const SizedBox(height: 20),
+                    action,
+                  ],
                 ],
               ),
-            );
-          },
+            ),
+          ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildSignedOutState() => _buildNotice(
+        title: 'Sign in to open admin',
+        body: 'Admin tools are only available to Pluto staff accounts.',
+        action: FilledButton(
+          onPressed: () => context.go('/sign-on'),
+          child: const Text('Sign in'),
+        ),
+      );
+
+  Widget _buildUnauthorizedState(User user) => _buildNotice(
+        title: 'This account isn’t an admin',
+        body: 'You’re signed in as ${user.email ?? user.uid}. Ask another admin '
+            'to add this account, and send them the details below.',
+        details: <String>[
+          'Account ID: ${user.uid}',
+          'Project: ${Firebase.app().options.projectId}',
+          'Access record: adminUsers/${user.uid}',
+        ],
+      );
+
+  Widget _buildAdminReadErrorState(User user, Object? error) {
+    final String errorMessage = error is FirebaseException
+        ? '${error.code}: ${error.message ?? 'Unknown Firestore error'}'
+        : error?.toString() ?? 'Unknown error';
+    return _buildNotice(
+      title: 'Admin access could not be checked',
+      body: 'Reload the page. If it keeps happening, the database rules may be '
+          'blocking the check.',
+      details: <String>[
+        'Error: $errorMessage',
+        'Account ID: ${user.uid}',
+        'Project: ${Firebase.app().options.projectId}',
+        'Access record: adminUsers/${user.uid}',
+      ],
+    );
+  }
+
+  void _openAdminHome() => context.go('/admin');
+
+  void _openTicketing(String path) => htmlNavigateTo(_eventManagementUrl(path));
+
+  Widget _buildAdminHome(User user) {
+    return AdminSplitView(
+      header: AdminPageHeader(
+        title: 'Admin',
+        description: 'Signed in as ${user.email ?? user.uid}',
+      ),
+      list: AdminListCard(
+        children: <Widget>[
+          for (final AdminSection section in AdminSection.values)
+            AdminRow(
+              leading: AdminThumb(icon: section.icon),
+              title: section.label,
+              details: <String>[section.description],
+              onTap: () => context.go(section.routePath),
+              trailing: const <Widget>[_RowChevron()],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEventsSection() {
+    return AdminSplitView(
+      header: AdminPageHeader(
+        title: 'Events',
+        description:
+            'Build event pages, set up tickets and RSVPs, and follow sales.',
+        onBack: _openAdminHome,
+        actions: <Widget>[
+          FilledButton.icon(
+            onPressed: () => _openTicketing('/tickets/admin'),
+            icon: const Icon(Icons.event_outlined),
+            label: const Text('Open Event Studio'),
+          ),
+        ],
+      ),
+      list: AdminListCard(
+        title: 'Go straight to',
+        children: <Widget>[
+          AdminRow(
+            leading: const AdminThumb(icon: Icons.receipt_long_outlined),
+            title: 'All orders',
+            details: const <String>['Find an order, refund it or resend tickets.'],
+            onTap: () => _openTicketing('/tickets/admin?view=orders'),
+            trailing: const <Widget>[_RowChevron()],
+          ),
+          AdminRow(
+            leading: const AdminThumb(icon: Icons.qr_code_scanner),
+            title: 'Door check-in',
+            details: const <String>['Scan tickets and check people in.'],
+            onTap: () => _openTicketing('/tickets/staff'),
+            trailing: const <Widget>[_RowChevron()],
+          ),
+          AdminRow(
+            leading: const AdminThumb(icon: Icons.monitor_heart_outlined),
+            title: 'System health',
+            details: const <String>[
+              'Payments, emails and refunds that need a look.',
+            ],
+            onTap: () => _openTicketing('/tickets/admin?view=health'),
+            trailing: const <Widget>[_RowChevron()],
+          ),
+        ],
       ),
     );
   }
@@ -1432,603 +1117,390 @@ class _AdminPageState extends State<AdminPage> {
       case AdminSection.rentals:
         return const RentalsAdminPanel();
       case AdminSection.events:
-        return Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 900),
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: <Widget>[
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text('Event Studio',
-                            style: Theme.of(context)
-                                .textTheme
-                                .headlineSmall
-                                ?.copyWith(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 12),
-                        const Text(
-                            'Create and publish event pages for ticketed events, RSVPs and free gatherings. Manage flyers, galleries, schedules and venue details in Event Studio.'),
-                        const SizedBox(height: 20),
-                        FilledButton.icon(
-                          onPressed: () => htmlNavigateTo(
-                              _eventManagementUrl('/tickets/admin')),
-                          icon: const Icon(Icons.event_outlined),
-                          label: const Text('Open Event Studio'),
-                        ),
-                        TextButton(
-                          onPressed: () => htmlNavigateTo(
-                              _eventManagementUrl('/tickets/staff')),
-                          child: const Text('Open ticket admission'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
+        return _buildEventsSection();
       case AdminSection.rewards:
-        return _buildSectionEditorLayout(
-          primaryChildren: <Widget>[
-            _buildRewardEditorCard(),
-            _buildRewardItemsCard(),
-          ],
-          secondaryChildren: <Widget>[
-            _buildEventQrEditorCard(),
-            _buildEventQrCodesCard(),
-            _buildEventQrClaimsAnalyticsCard(),
-          ],
-        );
+        return _buildRewardsSection();
       case AdminSection.links:
-        return _buildSectionEditorLayout(
-          primaryChildren: <Widget>[_buildLinksEditorCard()],
-          secondaryChildren: <Widget>[_buildLinksItemsCard()],
-        );
+        return _buildLinksSection();
     }
   }
 
-  Widget _buildRewardEditorCard() {
-    final Uint8List? rewardImageBytes = decodeDataUrl(_rewardImageDataUrl);
-
-    return Card(
-      color: Colors.black.withValues(alpha: 0.45),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              _editingRewardId == null
-                  ? 'Create Reward Item'
-                  : 'Edit Reward Item',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
+  Widget _buildRewardsSection() {
+    final (String, VoidCallback)? add = switch (_rewardsView) {
+      _RewardsView.shop => ('Add reward', _startNewRewardItem),
+      _RewardsView.qrCodes => ('Add QR code', _startNewEventQrCode),
+      _RewardsView.claims => null,
+    };
+    return AdminSplitView(
+      key: ValueKey<_RewardsView>(_rewardsView),
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          AdminPageHeader(
+            title: 'Rewards',
+            description: switch (_rewardsView) {
+              _RewardsView.shop => 'What members can spend Pluto Points on.',
+              _RewardsView.qrCodes =>
+                'Codes people scan at an event to earn Pluto Points.',
+              _RewardsView.claims => 'The latest scans, newest first.',
+            },
+            onBack: _openAdminHome,
+            actions: <Widget>[
+              if (add != null)
+                FilledButton.icon(
+                  onPressed: add.$2,
+                  icon: const Icon(Icons.add),
+                  label: Text(add.$1),
+                ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          SegmentedButton<_RewardsView>(
+            showSelectedIcon: false,
+            segments: const <ButtonSegment<_RewardsView>>[
+              ButtonSegment<_RewardsView>(
+                value: _RewardsView.shop,
+                label: Text('Shop'),
               ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _rewardNameController,
-              style: const TextStyle(color: Colors.white),
-              cursorColor: Colors.white,
-              decoration: _inputDecoration('Reward Name'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _rewardDescriptionController,
-              maxLines: 3,
-              style: const TextStyle(color: Colors.white),
-              cursorColor: Colors.white,
-              decoration: _inputDecoration('Description'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _rewardPointsCostController,
-              keyboardType: TextInputType.number,
-              style: const TextStyle(color: Colors.white),
-              cursorColor: Colors.white,
-              decoration: _inputDecoration('Pluto Points Cost'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _rewardInventoryController,
-              keyboardType: TextInputType.number,
-              style: const TextStyle(color: Colors.white),
-              cursorColor: Colors.white,
-              decoration: _inputDecoration(
-                  'Inventory (optional, leave blank for unlimited)'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _rewardCategoryController,
-              style: const TextStyle(color: Colors.white),
-              cursorColor: Colors.white,
-              decoration: _inputDecoration('Category (optional)'),
-            ),
-            SwitchListTile(
-              title: const Text('Active reward item'),
-              value: _rewardIsActive,
-              onChanged: (bool value) {
-                setState(() {
-                  _rewardIsActive = value;
-                });
-              },
-            ),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: <Widget>[
-                ElevatedButton(
-                  onPressed: _isSavingReward ? null : _pickRewardImage,
-                  child: const Text('Upload Reward Image'),
-                ),
-                OutlinedButton(
-                  onPressed: _isSavingReward
-                      ? null
-                      : () {
-                          setState(() {
-                            _rewardImageDataUrl = '';
-                            _statusMessage = 'Reward image removed.';
-                          });
-                        },
-                  child: const Text('Remove Image'),
-                ),
-              ],
-            ),
-            if (rewardImageBytes != null) ...<Widget>[
-              const SizedBox(height: 12),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.memory(
-                  rewardImageBytes,
-                  height: 220,
-                  fit: BoxFit.cover,
-                ),
+              ButtonSegment<_RewardsView>(
+                value: _RewardsView.qrCodes,
+                label: Text('QR codes'),
+              ),
+              ButtonSegment<_RewardsView>(
+                value: _RewardsView.claims,
+                label: Text('Claims'),
               ),
             ],
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: <Widget>[
-                ElevatedButton(
-                  onPressed: _isSavingReward ? null : _saveRewardItem,
-                  child: Text(_isSavingReward ? 'Saving...' : 'Save Reward'),
+            selected: <_RewardsView>{_rewardsView},
+            onSelectionChanged: (Set<_RewardsView> value) => setState(() {
+              _rewardsView = value.single;
+              _editor = null;
+            }),
+          ),
+        ],
+      ),
+      list: switch (_rewardsView) {
+        _RewardsView.shop => _buildRewardItems(),
+        _RewardsView.qrCodes => _buildEventQrCodes(),
+        _RewardsView.claims => _buildEventQrClaims(),
+      },
+      editor: switch (_editor) {
+        _AdminEditor.reward => _buildRewardEditor(),
+        _AdminEditor.eventQr => _buildEventQrEditor(),
+        _ => null,
+      },
+    );
+  }
+
+  Widget _buildLinksSection() {
+    return AdminSplitView(
+      header: AdminPageHeader(
+        title: 'Links',
+        description: 'What people see at pluto.events/links, in order.',
+        onBack: _openAdminHome,
+        actions: <Widget>[
+          FilledButton.icon(
+            onPressed: _startNewLinkItem,
+            icon: const Icon(Icons.add),
+            label: const Text('Add link'),
+          ),
+        ],
+      ),
+      list: _buildLinksItems(),
+      editor: _editor == _AdminEditor.link ? _buildLinksEditor() : null,
+    );
+  }
+
+  /// Upload and remove buttons with the current picture beside them.
+  Widget _buildImagePicker({
+    required ImageProvider? image,
+    required IconData icon,
+    required bool busy,
+    required VoidCallback onPick,
+    required VoidCallback onRemove,
+    bool round = false,
+  }) {
+    return Row(
+      children: <Widget>[
+        AdminThumb(icon: icon, image: image, round: round),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: <Widget>[
+              ElevatedButton(
+                onPressed: busy ? null : onPick,
+                child: Text(image == null ? 'Upload image' : 'Replace image'),
+              ),
+              if (image != null)
+                TextButton(
+                  onPressed: busy ? null : onRemove,
+                  child: const Text('Remove'),
                 ),
-                OutlinedButton(
-                  onPressed: _isSavingReward ? null : _startNewRewardItem,
-                  child: const Text('New Reward'),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRewardEditor() {
+    final Uint8List? imageBytes = decodeDataUrl(_rewardImageDataUrl);
+    return AdminEditorCard(
+      title: _editingRewardId == null ? 'Add reward' : 'Edit reward',
+      onClose: _isSavingReward ? null : _closeEditor,
+      saveLabel: _isSavingReward ? 'Saving...' : 'Save reward',
+      onSave: _isSavingReward ? null : _saveRewardItem,
+      children: <Widget>[
+        _field(_rewardNameController, 'Name'),
+        _field(_rewardDescriptionController, 'Description', lines: 3),
+        _field(_rewardPointsCostController, 'Cost in Pluto Points',
+            number: true),
+        _field(
+          _rewardInventoryController,
+          'How many are available',
+          helper: 'Leave blank for unlimited.',
+          number: true,
+        ),
+        _field(_rewardCategoryController, 'Category (optional)'),
+        _buildImagePicker(
+          image: imageBytes == null ? null : MemoryImage(imageBytes),
+          icon: Icons.redeem,
+          busy: _isSavingReward,
+          onPick: _pickRewardImage,
+          onRemove: () => setState(() => _rewardImageDataUrl = ''),
+        ),
+        const SizedBox(height: 8),
+        _switch(
+          title: 'Show in the reward shop',
+          value: _rewardIsActive,
+          onChanged: (bool value) => setState(() => _rewardIsActive = value),
+        ),
+      ],
+    );
+  }
+
+  Widget _deleteButton(VoidCallback onPressed) => IconButton(
+        tooltip: 'Delete',
+        onPressed: onPressed,
+        icon: const Icon(Icons.delete_outline, color: PlutoColors.muted),
+      );
+
+  Widget _buildRewardItems() {
+    return StreamBuilder<List<RewardItem>>(
+      stream: _rewardItems,
+      initialData: _rewardItems.latest,
+      builder:
+          (BuildContext context, AsyncSnapshot<List<RewardItem>> snapshot) {
+        if (snapshot.hasError) {
+          return AdminEmptyState(
+            icon: Icons.error_outline,
+            title: 'Rewards could not be loaded',
+            body: '${snapshot.error}',
+          );
+        }
+        final List<RewardItem>? rewards = snapshot.data;
+        if (rewards == null) return const AdminLoading();
+        if (rewards.isEmpty) {
+          return const AdminEmptyState(
+            icon: Icons.redeem,
+            title: 'No rewards yet',
+            body: 'Add something members can trade their points for.',
+          );
+        }
+        return AdminListCard(
+          children: <Widget>[
+            for (final RewardItem reward in rewards)
+              AdminRow(
+                leading: AdminThumb(
+                  icon: Icons.redeem,
+                  image: reward.imageBytes == null
+                      ? null
+                      : MemoryImage(reward.imageBytes!),
                 ),
-              ],
+                title: reward.name.isEmpty ? 'Untitled reward' : reward.name,
+                pill: AdminPill.visibility(visible: reward.isActive),
+                details: <String>[
+                  <String>[
+                    '${reward.pointsCost} points',
+                    switch (reward.inventory) {
+                      null => 'Unlimited stock',
+                      0 => 'Out of stock',
+                      final int left => '$left in stock',
+                    },
+                    if (reward.category.isNotEmpty) reward.category,
+                  ].join(', '),
+                  reward.description,
+                ],
+                selected: _editor == _AdminEditor.reward &&
+                    _editingRewardId == reward.id,
+                onTap: () => _editRewardItem(reward),
+                trailing: <Widget>[
+                  _deleteButton(() => _deleteRewardItem(reward)),
+                ],
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildLinksEditor() {
+    final Uint8List? imageBytes = decodeDataUrl(_linkImageDataUrl);
+    final String externalImage = _linkImageUrlController.text.trim();
+    final ImageProvider? image = imageBytes != null
+        ? MemoryImage(imageBytes)
+        : externalImage.isNotEmpty
+            ? NetworkImage(externalImage) as ImageProvider
+            : _linkAssetImagePath.isNotEmpty
+                ? AssetImage(_linkAssetImagePath)
+                : null;
+    return AdminEditorCard(
+      title: _editingLinkItemId == null ? 'Add link' : 'Edit link',
+      onClose: _isSavingLinkItem ? null : _closeEditor,
+      saveLabel: _isSavingLinkItem ? 'Saving...' : 'Save link',
+      onSave: _isSavingLinkItem ? null : _saveLinkItem,
+      children: <Widget>[
+        _field(_linkTitleController, 'Title'),
+        _field(_linkUrlController, 'Web address',
+            helper: 'For example, https://instagram.com/pluto.events.avl',
+            keyboardType: TextInputType.url),
+        _switch(
+          title: 'Show on the links page',
+          value: _linkIsActive,
+          onChanged: (bool value) => setState(() => _linkIsActive = value),
+        ),
+        AdminFieldGroup(
+          title: 'Picture',
+          children: <Widget>[
+            _buildImagePicker(
+              image: image,
+              icon: iconForLinksCodePoint(_linkIconCodePoint),
+              round: _linkIsImageCircular,
+              busy: _isSavingLinkItem,
+              onPick: _pickLinkImage,
+              onRemove: () => setState(() {
+                _linkImageDataUrl = '';
+                _linkImageUrlController.clear();
+                _linkImageStoragePath = '';
+                _linkImageUploadPending = false;
+                _linkAssetImagePath = '';
+              }),
+            ),
+            const SizedBox(height: 14),
+            _field(
+              _linkImageUrlController,
+              'Or use an image from the web (optional)',
+              keyboardType: TextInputType.url,
+              onChanged: (_) => setState(() {}),
+            ),
+            _switch(
+              title: 'Crop the picture to a circle',
+              value: _linkIsImageCircular,
+              onChanged: (bool value) =>
+                  setState(() => _linkIsImageCircular = value),
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildRewardItemsCard() {
-    return Card(
-      color: Colors.black.withValues(alpha: 0.45),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: StreamBuilder<List<RewardItem>>(
-          stream: _watchRewardItems(),
-          builder:
-              (BuildContext context, AsyncSnapshot<List<RewardItem>> snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const SizedBox(
-                height: 120,
-                child: Center(child: CircularProgressIndicator()),
-              );
-            }
-
-            if (snapshot.hasError) {
-              return Text(
-                'Failed to load reward items: ${snapshot.error}',
-                style: const TextStyle(color: Colors.white70),
-              );
-            }
-
-            final List<RewardItem> rewards = snapshot.data ?? <RewardItem>[];
-            if (rewards.isEmpty) {
-              return const Text(
-                'No reward items found. Create one using the reward form.',
-                style: TextStyle(color: Colors.white70),
-              );
-            }
-
-            return Column(
+        AdminFieldGroup(
+          title: 'Placement',
+          children: <Widget>[
+            _field(
+              _linkSectionHeadingController,
+              'Section heading (optional)',
+              helper: 'Links with the same heading are grouped together. '
+                  'Leave blank for the top of the page.',
+            ),
+            Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                const Text(
-                  'Reward Items',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                ...rewards.map((RewardItem reward) {
-                  return Card(
-                    color: Colors.black.withValues(alpha: 0.35),
-                    margin: const EdgeInsets.only(bottom: 10),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            reward.name.isEmpty
-                                ? '(Unnamed reward)'
-                                : reward.name,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Active: ${reward.isActive} | Cost: ${reward.pointsCost} Pluto Points | Inventory: ${reward.inventory?.toString() ?? 'unlimited'}',
-                            style: const TextStyle(color: Colors.white70),
-                          ),
-                          if (reward.category.isNotEmpty)
-                            Text(
-                              'Category: ${reward.category}',
-                              style: const TextStyle(color: Colors.white70),
-                            ),
-                          if (reward.description.isNotEmpty) ...<Widget>[
-                            const SizedBox(height: 6),
-                            Text(
-                              reward.description,
-                              style: const TextStyle(color: Colors.white70),
-                            ),
-                          ],
-                          if (reward.imageBytes != null) ...<Widget>[
-                            const SizedBox(height: 10),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: Image.memory(
-                                reward.imageBytes!,
-                                height: 150,
-                                fit: BoxFit.cover,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 10,
-                            children: <Widget>[
-                              ElevatedButton(
-                                onPressed: () => _editRewardItem(reward),
-                                child: const Text('Edit'),
-                              ),
-                              OutlinedButton(
-                                onPressed: () => _deleteRewardItem(reward),
-                                child: const Text('Delete'),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _buildLinksEditorCard() {
-    final Uint8List? linkImageBytes = decodeDataUrl(_linkImageDataUrl);
-
-    return Card(
-      color: Colors.black.withValues(alpha: 0.45),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              _editingLinkItemId == null
-                  ? 'Create Links Page Item'
-                  : 'Edit Links Page Item',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Controls the link cards shown at /links. Leave section heading blank for the top group.',
-              style: TextStyle(color: Colors.white70),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _linkTitleController,
-              style: const TextStyle(color: Colors.white),
-              cursorColor: Colors.white,
-              decoration: _inputDecoration('Button Title'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _linkUrlController,
-              style: const TextStyle(color: Colors.white),
-              cursorColor: Colors.white,
-              decoration: _inputDecoration('Destination URL'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _linkSectionHeadingController,
-              style: const TextStyle(color: Colors.white),
-              cursorColor: Colors.white,
-              decoration: _inputDecoration('Section Heading (optional)'),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: <Widget>[
                 Expanded(
-                  child: TextField(
-                    controller: _linkSectionOrderController,
-                    keyboardType: TextInputType.number,
-                    style: const TextStyle(color: Colors.white),
-                    cursorColor: Colors.white,
-                    decoration: _inputDecoration('Section Order'),
-                  ),
+                  child: _field(_linkSectionOrderController, 'Section order',
+                      number: true),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: TextField(
-                    controller: _linkSortOrderController,
-                    keyboardType: TextInputType.number,
-                    style: const TextStyle(color: Colors.white),
-                    cursorColor: Colors.white,
-                    decoration: _inputDecoration('Link Order'),
-                  ),
+                  child: _field(_linkSortOrderController, 'Link order',
+                      number: true),
                 ),
               ],
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _linkImageUrlController,
-              style: const TextStyle(color: Colors.white),
-              cursorColor: Colors.white,
-              decoration: _inputDecoration('External Image URL (optional)'),
-            ),
-            if (_linkAssetImagePath.isNotEmpty &&
-                _linkImageDataUrl.isEmpty &&
-                _linkImageUrlController.text.trim().isEmpty) ...<Widget>[
-              const SizedBox(height: 8),
-              Text(
-                'Using bundled asset: $_linkAssetImagePath',
-                style: const TextStyle(color: Colors.white70),
-              ),
-            ],
-            SwitchListTile(
-              title: const Text('Active on links page'),
-              value: _linkIsActive,
-              onChanged: (bool value) {
-                setState(() {
-                  _linkIsActive = value;
-                });
-              },
-            ),
-            SwitchListTile(
-              title: const Text('Use circular image crop'),
-              value: _linkIsImageCircular,
-              onChanged: (bool value) {
-                setState(() {
-                  _linkIsImageCircular = value;
-                });
-              },
-            ),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: <Widget>[
-                ElevatedButton(
-                  onPressed: _isSavingLinkItem ? null : _pickLinkImage,
-                  child: const Text('Upload Link Image'),
-                ),
-                OutlinedButton(
-                  onPressed: _isSavingLinkItem
-                      ? null
-                      : () {
-                          setState(() {
-                            _linkImageDataUrl = '';
-                            _linkImageUrlController.clear();
-                            _linkImageStoragePath = '';
-                            _linkImageUploadPending = false;
-                            _linkAssetImagePath = '';
-                            _statusMessage = 'Links page image removed.';
-                          });
-                        },
-                  child: const Text('Remove Image'),
-                ),
-              ],
-            ),
-            if (linkImageBytes != null) ...<Widget>[
-              const SizedBox(height: 12),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.memory(
-                  linkImageBytes,
-                  height: 180,
-                  fit: BoxFit.cover,
-                ),
-              ),
-            ],
-            const SizedBox(height: 14),
             const Text(
-              'Preview',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 8),
-            AnimatedBuilder(
-              animation: Listenable.merge(<Listenable>[
-                _linkTitleController,
-                _linkUrlController,
-                _linkImageUrlController,
-              ]),
-              builder: (BuildContext context, Widget? child) {
-                return Center(child: _buildLinkPreview());
-              },
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: <Widget>[
-                ElevatedButton(
-                  onPressed: _isSavingLinkItem ? null : _saveLinkItem,
-                  child: Text(
-                    _isSavingLinkItem ? 'Saving...' : 'Save Links Item',
-                  ),
-                ),
-                OutlinedButton(
-                  onPressed: _isSavingLinkItem ? null : _startNewLinkItem,
-                  child: const Text('New Links Item'),
-                ),
-              ],
+              'Lower numbers come first.',
+              style: TextStyle(color: PlutoColors.muted, fontSize: 13),
             ),
           ],
         ),
-      ),
+      ],
     );
   }
 
-  Widget _buildLinksItemsCard() {
-    return Card(
-      color: Colors.black.withValues(alpha: 0.45),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: StreamBuilder<List<LinksPageItem>>(
-          stream: _linksRepository.watchItems(onlyActive: false),
-          builder: (BuildContext context,
-              AsyncSnapshot<List<LinksPageItem>> snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const SizedBox(
-                height: 120,
-                child: Center(child: CircularProgressIndicator()),
-              );
-            }
-
-            if (snapshot.hasError) {
-              return Text(
-                'Failed to load links page items: ${snapshot.error}',
-                style: const TextStyle(color: Colors.white70),
-              );
-            }
-
-            final List<LinksPageItem> items =
-                snapshot.data ?? <LinksPageItem>[];
-            if (items.isEmpty) {
-              return const Text(
-                'No links page items found.',
-                style: TextStyle(color: Colors.white70),
-              );
-            }
-
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const Text(
-                  'Links Page Items',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Default items can be edited here. Set Active to false if you want to hide one from /links.',
-                  style: TextStyle(color: Colors.white70),
-                ),
-                const SizedBox(height: 10),
-                ...items.map((LinksPageItem item) {
-                  final String headingLabel = item.sectionHeading.isEmpty
-                      ? '(top group)'
-                      : item.sectionHeading;
-                  final String sourceLabel =
-                      item.isDefaultItem ? 'Default' : 'Custom';
-
-                  return Card(
-                    color: Colors.black.withValues(alpha: 0.35),
-                    margin: const EdgeInsets.only(bottom: 10),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            item.title.isEmpty ? '(Untitled link)' : item.title,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'Active: ${item.isActive} | Section: $headingLabel | Order: ${item.sortOrder}',
-                            style: const TextStyle(color: Colors.white70),
-                          ),
-                          Text(
-                            'Source: $sourceLabel | Updated: ${_formatDate(item.updatedAt)}',
-                            style: const TextStyle(color: Colors.white70),
-                          ),
-                          if (item.url.isNotEmpty) ...<Widget>[
-                            const SizedBox(height: 6),
-                            SelectableText(
-                              item.url,
-                              style: const TextStyle(color: Colors.white70),
-                            ),
-                          ],
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 10,
-                            children: <Widget>[
-                              ElevatedButton(
-                                onPressed: () => _editLinkItem(item),
-                                child: const Text('Edit'),
-                              ),
-                              OutlinedButton(
-                                onPressed: () => _deleteLinkItem(item),
-                                child: const Text('Delete'),
-                              ),
-                            ],
-                          ),
+  Widget _buildLinksItems() {
+    return StreamBuilder<List<LinksPageItem>>(
+      stream: _linkItems,
+      initialData: _linkItems.latest,
+      builder:
+          (BuildContext context, AsyncSnapshot<List<LinksPageItem>> snapshot) {
+        if (snapshot.hasError) {
+          return AdminEmptyState(
+            icon: Icons.error_outline,
+            title: 'Links could not be loaded',
+            body: '${snapshot.error}',
+          );
+        }
+        final List<LinksPageItem>? items = snapshot.data;
+        if (items == null) return const AdminLoading();
+        if (items.isEmpty) {
+          return const AdminEmptyState(
+            icon: Icons.link,
+            title: 'No links yet',
+            body: 'Add the first button for the links page.',
+          );
+        }
+        // Group exactly as the page does: items arrive sorted by section.
+        final Map<String, List<LinksPageItem>> sections =
+            <String, List<LinksPageItem>>{};
+        for (final LinksPageItem item in items) {
+          sections
+              .putIfAbsent(item.sectionHeading, () => <LinksPageItem>[])
+              .add(item);
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            for (final MapEntry<String, List<LinksPageItem>> section
+                in sections.entries)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 24),
+                child: AdminListCard(
+                  title: section.key.isEmpty ? 'Top of the page' : section.key,
+                  children: <Widget>[
+                    for (final LinksPageItem item in section.value)
+                      AdminRow(
+                        leading: AdminThumb(
+                          icon: item.iconData,
+                          image: item.imageProvider,
+                          round: item.isImageCircular,
+                        ),
+                        title: item.title.isEmpty ? 'Untitled link' : item.title,
+                        pill: item.isActive
+                            ? null
+                            : const AdminPill.visibility(visible: false),
+                        details: <String>[item.url],
+                        selected: _editor == _AdminEditor.link &&
+                            _editingLinkItemId == item.id,
+                        onTap: () => _editLinkItem(item),
+                        trailing: <Widget>[
+                          _deleteButton(() => _deleteLinkItem(item)),
                         ],
                       ),
-                    ),
-                  );
-                }).toList(),
-              ],
-            );
-          },
-        ),
-      ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 
@@ -2066,21 +1538,19 @@ class _AdminPageState extends State<AdminPage> {
         if (snapshot.hasError) {
           return const Text(
             'Ticketed events could not be loaded. Reload the page to link this QR code.',
-            style: TextStyle(color: Colors.redAccent),
+            style: TextStyle(color: PlutoColors.danger),
           );
         }
         return DropdownButtonFormField<String>(
           key: ValueKey<String>('qr-event-${_editingEventQrId ?? 'new'}-$selected-${options.length}'),
           initialValue: selected.isEmpty ? null : selected,
           isExpanded: true,
-          dropdownColor: Colors.black,
-          style: const TextStyle(color: Colors.white),
-          decoration: _inputDecoration('Ticketed event'),
+          decoration: const InputDecoration(labelText: 'Ticketed event'),
           hint: Text(
             snapshot.connectionState == ConnectionState.done
                 ? 'Choose the event attendees need a ticket for'
                 : 'Loading events...',
-            style: const TextStyle(color: Colors.white54),
+            overflow: TextOverflow.ellipsis,
           ),
           items: options
               .map((_TicketedEventOption option) => DropdownMenuItem<String>(
@@ -2100,302 +1570,167 @@ class _AdminPageState extends State<AdminPage> {
     );
   }
 
-  Widget _buildEventQrEditorCard() {
+  Widget _buildEventQrEditor() {
     final String previewCode = _eventQrCodeController.text.trim().toUpperCase();
-
-    return Card(
-      color: Colors.black.withValues(alpha: 0.45),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return AdminEditorCard(
+      title: _editingEventQrId == null ? 'Add QR code' : 'Edit QR code',
+      description: 'People scan it at the event to earn Pluto Points.',
+      onClose: _isSavingEventQr ? null : _closeEditor,
+      saveLabel: _isSavingEventQr ? 'Saving...' : 'Save QR code',
+      onSave: _isSavingEventQr ? null : _saveEventQrCode,
+      children: <Widget>[
+        _field(_eventQrNameController, 'Event name'),
+        _field(_eventQrPointsController, 'Points awarded', number: true),
+        _switch(
+          title: 'Ticket holders only',
+          subtitle: 'Only verified accounts with a valid ticket can claim. '
+              'Turn off for walk-in events without tickets.',
+          value: _eventQrTicketRequired,
+          onChanged: (bool value) =>
+              setState(() => _eventQrTicketRequired = value),
+        ),
+        if (_eventQrTicketRequired) ...<Widget>[
+          const SizedBox(height: 10),
+          _buildTicketedEventPicker(),
+          const SizedBox(height: 6),
+        ],
+        _switch(
+          title: 'Accept scans',
+          value: _eventQrIsActive,
+          onChanged: (bool value) => setState(() => _eventQrIsActive = value),
+        ),
+        const SizedBox(height: 8),
+        _field(
+          _eventQrNotesController,
+          'Notes (optional)',
+          helper: 'Only admins see these.',
+          lines: 2,
+        ),
+        AdminFieldGroup(
+          title: 'The code',
           children: <Widget>[
-            Text(
-              _editingEventQrId == null
-                  ? 'Create Event QR Code'
-                  : 'Edit Event QR Code',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-              ),
+            _field(
+              _eventQrCodeController,
+              'Code value',
+              onChanged: (_) => setState(() {}),
             ),
-            const SizedBox(height: 8),
-            const Text(
-              'Users scan this QR at the venue to receive Pluto Points.',
-              style: TextStyle(color: Colors.white70),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _eventQrNameController,
-              style: const TextStyle(color: Colors.white),
-              cursorColor: Colors.white,
-              decoration: _inputDecoration('Event Name'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _eventQrPointsController,
-              keyboardType: TextInputType.number,
-              style: const TextStyle(color: Colors.white),
-              cursorColor: Colors.white,
-              decoration: _inputDecoration('Pluto Points Awarded'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _eventQrCodeController,
-              onChanged: (_) {
-                setState(() {});
-              },
-              style: const TextStyle(color: Colors.white),
-              cursorColor: Colors.white,
-              decoration: _inputDecoration('QR Code Value'),
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: <Widget>[
-                OutlinedButton(
-                  onPressed: _isSavingEventQr
-                      ? null
-                      : () {
-                          setState(() {
-                            _eventQrCodeController.text =
-                                _generateEventQrCodeValue();
-                            _statusMessage = 'Generated a new QR code value.';
-                          });
-                        },
-                  child: const Text('Generate New Code'),
-                ),
-                OutlinedButton(
-                  onPressed: previewCode.isEmpty || _isSavingEventQr
-                      ? null
-                      : () {
-                          _copyEventQrCodeToClipboard(previewCode);
-                        },
-                  child: const Text('Copy Code'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _eventQrNotesController,
-              maxLines: 2,
-              style: const TextStyle(color: Colors.white),
-              cursorColor: Colors.white,
-              decoration: _inputDecoration('Notes (optional)'),
-            ),
-            SwitchListTile(
-              title: const Text('Active QR code'),
-              value: _eventQrIsActive,
-              onChanged: (bool value) {
-                setState(() {
-                  _eventQrIsActive = value;
-                });
-              },
-            ),
-            SwitchListTile(
-              title: const Text('Ticket holders only'),
-              subtitle: const Text(
-                'Only verified accounts with a valid ticket for the event below can claim. Turn off for walk-in events without tickets.',
-                style: TextStyle(color: Colors.white70),
-              ),
-              value: _eventQrTicketRequired,
-              onChanged: (bool value) {
-                setState(() {
-                  _eventQrTicketRequired = value;
-                });
-              },
-            ),
-            if (_eventQrTicketRequired) ...<Widget>[
-              const SizedBox(height: 8),
-              _buildTicketedEventPicker(),
-              const SizedBox(height: 8),
-            ],
-            if (previewCode.isNotEmpty) ...<Widget>[
-              const SizedBox(height: 10),
-              Center(
-                child: Column(
-                  children: <Widget>[
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: QrImageView(
-                        data: previewCode,
-                        size: 220,
-                        backgroundColor: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    SelectableText(
-                      previewCode,
-                      style: const TextStyle(color: Colors.white70),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            const SizedBox(height: 14),
             Wrap(
               spacing: 10,
               runSpacing: 10,
               children: <Widget>[
                 ElevatedButton(
-                  onPressed: _isSavingEventQr ? null : _saveEventQrCode,
-                  child: Text(_isSavingEventQr ? 'Saving...' : 'Save Event QR'),
+                  onPressed: _isSavingEventQr
+                      ? null
+                      : () => setState(() {
+                            _eventQrCodeController.text =
+                                _generateEventQrCodeValue();
+                          }),
+                  child: const Text('Generate new'),
                 ),
                 OutlinedButton(
-                  onPressed: _isSavingEventQr ? null : _startNewEventQrCode,
-                  child: const Text('New QR Code'),
+                  onPressed: previewCode.isEmpty || _isSavingEventQr
+                      ? null
+                      : () => _copyEventQrCodeToClipboard(previewCode),
+                  child: const Text('Copy'),
                 ),
               ],
             ),
+            if (previewCode.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 18),
+              Center(child: _qrTile(previewCode, 180)),
+            ],
           ],
         ),
-      ),
+      ],
     );
   }
 
-  Widget _buildEventQrCodesCard() {
-    return Card(
-      color: Colors.black.withValues(alpha: 0.45),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: StreamBuilder<List<EventQrCode>>(
-          stream: _watchEventQrCodes(),
-          builder: (BuildContext context,
-              AsyncSnapshot<List<EventQrCode>> snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const SizedBox(
-                height: 120,
-                child: Center(child: CircularProgressIndicator()),
-              );
-            }
-
-            if (snapshot.hasError) {
-              return Text(
-                'Failed to load event QR codes: ${snapshot.error}',
-                style: const TextStyle(color: Colors.white70),
-              );
-            }
-
-            final List<EventQrCode> qrCodes = snapshot.data ?? <EventQrCode>[];
-            if (qrCodes.isEmpty) {
-              return const Text(
-                'No event QR codes yet. Create one using the form.',
-                style: TextStyle(color: Colors.white70),
-              );
-            }
-
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const Text(
-                  'Event QR Codes',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                ...qrCodes.map((EventQrCode eventQrCode) {
-                  return Card(
-                    color: Colors.black.withValues(alpha: 0.35),
-                    margin: const EdgeInsets.only(bottom: 10),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            eventQrCode.eventName.isEmpty
-                                ? '(Unnamed event)'
-                                : eventQrCode.eventName,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Active: ${eventQrCode.isActive} | '
-                            'Pluto Points: ${eventQrCode.pointsAwarded} | '
-                            'Claims: ${eventQrCode.totalClaims}',
-                            style: const TextStyle(color: Colors.white70),
-                          ),
-                          Text(
-                            'Updated: ${_formatDate(eventQrCode.updatedAt)}',
-                            style: const TextStyle(color: Colors.white70),
-                          ),
-                          const SizedBox(height: 8),
-                          SelectableText(
-                            eventQrCode.code,
-                            style: const TextStyle(color: Colors.white70),
-                          ),
-                          if (eventQrCode.code.isNotEmpty) ...<Widget>[
-                            const SizedBox(height: 8),
-                            Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: QrImageView(
-                                data: eventQrCode.code,
-                                size: 130,
-                                backgroundColor: Colors.white,
-                              ),
-                            ),
-                          ],
-                          if (eventQrCode.notes.isNotEmpty) ...<Widget>[
-                            const SizedBox(height: 8),
-                            Text(
-                              eventQrCode.notes,
-                              style: const TextStyle(color: Colors.white70),
-                            ),
-                          ],
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 10,
-                            runSpacing: 10,
-                            children: <Widget>[
-                              ElevatedButton(
-                                onPressed: () => _editEventQrCode(eventQrCode),
-                                child: const Text('Edit'),
-                              ),
-                              OutlinedButton(
-                                onPressed: () => _copyEventQrCodeToClipboard(
-                                  eventQrCode.code,
-                                ),
-                                child: const Text('Copy Code'),
-                              ),
-                              OutlinedButton(
-                                onPressed: () =>
-                                    _downloadEventQrCode(eventQrCode),
-                                child: const Text('Download QR'),
-                              ),
-                              OutlinedButton(
-                                onPressed: () =>
-                                    _deleteEventQrCode(eventQrCode),
-                                child: const Text('Delete'),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ],
-            );
-          },
+  /// QR codes always sit on white with a quiet zone so cameras can read them.
+  Widget _qrTile(String code, double size) => Container(
+        padding: EdgeInsets.all(size < 80 ? 4 : 12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(size < 80 ? 8 : 14),
         ),
-      ),
+        child: QrImageView(
+          data: code,
+          size: size,
+          padding: EdgeInsets.zero,
+          backgroundColor: Colors.white,
+        ),
+      );
+
+  Widget _buildEventQrCodes() {
+    return StreamBuilder<List<EventQrCode>>(
+      stream: _eventQrCodes,
+      initialData: _eventQrCodes.latest,
+      builder:
+          (BuildContext context, AsyncSnapshot<List<EventQrCode>> snapshot) {
+        if (snapshot.hasError) {
+          return AdminEmptyState(
+            icon: Icons.error_outline,
+            title: 'QR codes could not be loaded',
+            body: '${snapshot.error}',
+          );
+        }
+        final List<EventQrCode>? qrCodes = snapshot.data;
+        if (qrCodes == null) return const AdminLoading();
+        if (qrCodes.isEmpty) {
+          return const AdminEmptyState(
+            icon: Icons.qr_code_2,
+            title: 'No QR codes yet',
+            body: 'Add one for your next event and print it for the door.',
+          );
+        }
+        return AdminListCard(
+          children: <Widget>[
+            for (final EventQrCode qr in qrCodes)
+              AdminRow(
+                leading: qr.code.isEmpty
+                    ? const AdminThumb(icon: Icons.qr_code_2)
+                    : ExcludeSemantics(child: _qrTile(qr.code, 40)),
+                title: qr.eventName.isEmpty ? 'Untitled event' : qr.eventName,
+                pill: AdminPill(
+                  qr.isActive ? 'Accepting scans' : 'Off',
+                  tone: qr.isActive ? AdminTone.good : AdminTone.quiet,
+                ),
+                details: <String>[
+                  '${qr.pointsAwarded} points, claimed ${qr.totalClaims} '
+                      '${qr.totalClaims == 1 ? 'time' : 'times'}'
+                      '${qr.ticketRequired ? '' : ', no ticket needed'}',
+                  qr.notes,
+                ],
+                selected: _editor == _AdminEditor.eventQr &&
+                    _editingEventQrId == qr.id,
+                onTap: () => _editEventQrCode(qr),
+                trailing: <Widget>[
+                  IconButton(
+                    tooltip: 'Download QR image',
+                    onPressed: () => _downloadEventQrCode(qr),
+                    icon: const Icon(Icons.download_outlined,
+                        color: PlutoColors.muted),
+                  ),
+                  PopupMenuButton<VoidCallback>(
+                    tooltip: 'More actions',
+                    iconColor: PlutoColors.muted,
+                    onSelected: (VoidCallback action) => action(),
+                    itemBuilder: (BuildContext context) =>
+                        <PopupMenuEntry<VoidCallback>>[
+                      PopupMenuItem<VoidCallback>(
+                        value: () => _copyEventQrCodeToClipboard(qr.code),
+                        child: const Text('Copy code'),
+                      ),
+                      PopupMenuItem<VoidCallback>(
+                        value: () => _deleteEventQrCode(qr),
+                        child: const Text('Delete'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+          ],
+        );
+      },
     );
   }
 
@@ -2415,112 +1750,66 @@ class _AdminPageState extends State<AdminPage> {
     return claim.uid;
   }
 
-  Widget _buildEventQrClaimsAnalyticsCard() {
-    return Card(
-      color: Colors.black.withValues(alpha: 0.45),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: StreamBuilder<List<EventQrClaimRecord>>(
-          stream: _profileRepository.watchRecentEventQrClaims(),
-          builder: (BuildContext context,
-              AsyncSnapshot<List<EventQrClaimRecord>> snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const SizedBox(
-                height: 120,
-                child: Center(child: CircularProgressIndicator()),
-              );
-            }
-
-            if (snapshot.hasError) {
-              return Text(
-                'Failed to load QR claim analytics: ${snapshot.error}',
-                style: const TextStyle(color: Colors.white70),
-              );
-            }
-
-            final List<EventQrClaimRecord> claims =
-                snapshot.data ?? <EventQrClaimRecord>[];
-            if (claims.isEmpty) {
-              return const Text(
-                'No event QR claims yet.',
-                style: TextStyle(color: Colors.white70),
-              );
-            }
-
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const Text(
-                  'Recent QR Claims',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Shows who claimed each event QR code recently.',
-                  style: TextStyle(color: Colors.white70),
-                ),
-                const SizedBox(height: 10),
-                ...claims.map((EventQrClaimRecord claim) {
-                  final String eventLabel = claim.eventName.isEmpty
-                      ? '(Unnamed event)'
-                      : claim.eventName;
-                  final String codeLabel =
-                      claim.code.isEmpty ? claim.eventQrCodeId : claim.code;
-
-                  return Card(
-                    color: Colors.black.withValues(alpha: 0.35),
-                    margin: const EdgeInsets.only(bottom: 10),
-                    child: ListTile(
-                      title: Text(
-                        eventLabel,
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                      subtitle: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          const SizedBox(height: 4),
-                          Text(
-                            'User: ${_claimIdentityLabel(claim)}',
-                            style: const TextStyle(color: Colors.white70),
-                          ),
-                          Text(
-                            'Code: $codeLabel',
-                            style: const TextStyle(color: Colors.white70),
-                          ),
-                          Text(
-                            'Claimed: ${_formatDate(claim.createdAt)}',
-                            style: const TextStyle(color: Colors.white70),
-                          ),
-                        ],
-                      ),
-                      trailing: Text(
-                        '+${claim.pointsAwarded}',
-                        style: const TextStyle(
-                          color: Colors.greenAccent,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                        ),
+  Widget _buildEventQrClaims() {
+    return StreamBuilder<List<EventQrClaimRecord>>(
+      stream: _eventQrClaims,
+      initialData: _eventQrClaims.latest,
+      builder: (BuildContext context,
+          AsyncSnapshot<List<EventQrClaimRecord>> snapshot) {
+        if (snapshot.hasError) {
+          return AdminEmptyState(
+            icon: Icons.error_outline,
+            title: 'Claims could not be loaded',
+            body: '${snapshot.error}',
+          );
+        }
+        final List<EventQrClaimRecord>? claims = snapshot.data;
+        if (claims == null) return const AdminLoading();
+        if (claims.isEmpty) {
+          return const AdminEmptyState(
+            icon: Icons.history,
+            title: 'No claims yet',
+            body: 'Scans show up here as people earn points at events.',
+          );
+        }
+        return AdminListCard(
+          children: <Widget>[
+            for (final EventQrClaimRecord claim in claims)
+              AdminRow(
+                title: _claimIdentityLabel(claim),
+                details: <String>[
+                  claim.eventName.isEmpty ? 'Untitled event' : claim.eventName,
+                  <String>[
+                    _formatDate(claim.createdAt),
+                    claim.code.isEmpty ? claim.eventQrCodeId : claim.code,
+                  ].where((String part) => part.isNotEmpty).join(', '),
+                ],
+                trailing: <Widget>[
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Text(
+                      '+${claim.pointsAwarded}',
+                      semanticsLabel: '${claim.pointsAwarded} points',
+                      style: const TextStyle(
+                        color: PlutoColors.mint,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  );
-                }).toList(),
-              ],
-            );
-          },
-        ),
-      ),
+                  ),
+                ],
+              ),
+          ],
+        );
+      },
     );
   }
 
   String _formatDate(DateTime? date) {
     if (date == null) {
-      return 'Unknown';
+      return '';
     }
-    return DateFormat('yyyy-MM-dd HH:mm').format(date.toLocal());
+    return DateFormat('MMM d, y, h:mm a').format(date.toLocal());
   }
 
   String _sanitizeFileSegment(String value) {
@@ -2552,7 +1841,7 @@ class _AdminPageState extends State<AdminPage> {
   @override
   Widget build(BuildContext context) {
     return Theme(
-      data: _adminPageTheme(context),
+      data: adminTheme(),
       child: Scaffold(
         appBar: const NavBar(isDarkModeBtnVisible: true),
         body: Stack(
@@ -2606,28 +1895,21 @@ class _AdminPageState extends State<AdminPage> {
                 color: Colors.black45,
                 child: const Center(child: CircularProgressIndicator()),
               ),
-            if (_statusMessage.isNotEmpty)
-              Align(
-                alignment: Alignment.bottomCenter,
-                child: Container(
-                  margin: const EdgeInsets.all(18),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: Colors.black87,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    _statusMessage,
-                    style: const TextStyle(color: Colors.white),
-                  ),
-                ),
-              ),
           ],
         ),
       ),
     );
   }
+}
+
+class _RowChevron extends StatelessWidget {
+  const _RowChevron();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+        padding: EdgeInsets.only(right: 8),
+        child: Icon(Icons.chevron_right, color: PlutoColors.muted),
+      );
 }
 
 class _TicketedEventOption {

@@ -1,5 +1,5 @@
 const test = require('node:test'), assert = require('node:assert/strict');
-const { discoveryEvents, activeAppEventCards } = require('../lib/ticketing/event-discovery');
+const { discoveryEvents, activeAppEventCards, eventWhen } = require('../lib/ticketing/event-discovery');
 test('public discovery separates completed/archived events while keeping ongoing festivals visible', () => {
   const now = Date.parse('2027-09-18T12:00:00Z');
   const event = (id, start, end, status = 'published') => ({ id, startAt: new Date(start).toISOString(), endAt: new Date(end).toISOString(), status });
@@ -24,4 +24,9 @@ test('app discovery uses current published schedules instead of stale native car
   assert.equal(cards[0].flyerImageUrl, `${origin}/events/live/media/flyer-1`);
   assert.equal(cards[0].registrationMode, 'rsvp');
   assert.ok(!JSON.stringify(cards).includes('PRIVATE'));
+});
+test('event page dates keep an overnight show on one date and spell out a festival', () => {
+  const zone = 'America/New_York', plain = value => ({ day: value.day, time: value.time.replace(/\u202f/g, ' ') });
+  assert.deepEqual(plain(eventWhen('2027-01-15T02:00:00Z', '2027-01-15T07:00:00Z', zone)), { day: 'Thursday, January 14, 2027', time: '9:00 PM to 2:00 AM' });
+  assert.deepEqual(plain(eventWhen('2027-06-18T20:00:00Z', '2027-06-20T16:00:00Z', zone)), { day: 'Fri, Jun 18 to Sun, Jun 20, 2027', time: 'Starts 4:00 PM, ends 12:00 PM' });
 });

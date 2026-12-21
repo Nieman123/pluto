@@ -37,6 +37,25 @@ document.addEventListener("keydown", (event) => {
   closeMenu({ restoreFocus: true });
 });
 
+// The phone "Get tickets" bar steps aside once the ticket panel itself is on screen.
+const stickyCta = document.querySelector("[data-sticky-cta]");
+const stickyTarget = stickyCta && document.querySelector(stickyCta.getAttribute("href"));
+if (stickyTarget && "IntersectionObserver" in window) {
+  new IntersectionObserver(([entry]) => stickyCta.classList.toggle("is-away", entry.isIntersecting)).observe(stickyTarget);
+}
+
+// "Ask about this item" picks the item in the quote form; without a form it stays an email link.
+for (const link of document.querySelectorAll("[data-quote-item]")) {
+  link.addEventListener("click", (event) => {
+    const choice = [...document.querySelectorAll('.rental-form input[name="gear"]')].find((input) => input.value === link.dataset.quoteItem);
+    if (!choice) return;
+    event.preventDefault();
+    choice.checked = true;
+    document.querySelector("#rental-quote").scrollIntoView();
+    document.querySelector('.rental-form input[name="name"]').focus({ preventScroll: true });
+  });
+}
+
 const slides = [...document.querySelectorAll("[data-gallery-slide]")];
 const status = document.querySelector("[data-gallery-status]");
 let currentSlide = 0;

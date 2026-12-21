@@ -92,19 +92,19 @@ class _ProfilePageState extends State<ProfilePage> {
                   'Sign in to view your profile',
                   style: TextStyle(
                     color: Colors.white,
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 10),
                 const Text(
-                  'Your profile tracks attendance Pluto Points, rewards, and redemption history.',
+                  'See your Pluto Points, rewards and history.',
                   style: TextStyle(color: Colors.white70),
                 ),
                 const SizedBox(height: 14),
                 ElevatedButton(
                   onPressed: () => context.go('/sign-on'),
-                  child: const Text('Go To Sign On'),
+                  child: const Text('Sign in'),
                 ),
                 LegalLinks(
                     includeDeletion: true,
@@ -124,7 +124,21 @@ class _ProfilePageState extends State<ProfilePage> {
             profile: profile,
             photoUrl: user.photoURL,
             onEdit: () => context.go('/profile/edit')),
-        EmailVerificationPanel(key: ValueKey(user.uid), user: user),
+        if (user.emailVerified)
+          Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child:
+                  EmailVerificationPanel(key: ValueKey(user.uid), user: user))
+        else
+          Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: Card(
+                  color: PlutoColors.surface,
+                  child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 20, vertical: 6),
+                      child: EmailVerificationPanel(
+                          key: ValueKey(user.uid), user: user)))),
       ]);
 
   Widget _buildTierAndPointsCard(UserProfile profile) {
@@ -155,65 +169,53 @@ class _ProfilePageState extends State<ProfilePage> {
     return Card(
       color: PlutoColors.surface,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             const Text(
-              'Rewards Progress',
+              'Rewards progress',
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
               ),
             ),
             const SizedBox(height: 14),
-            Wrap(
-              spacing: 18,
-              runSpacing: 10,
-              children: <Widget>[
-                _MetricChip(
-                  label: 'Pluto Points Balance',
-                  value: '${profile.pointsBalance}',
-                ),
-                _MetricChip(
-                  label: 'Lifetime Pluto Points',
-                  value: '${profile.lifetimePoints}',
-                ),
-                _MetricChip(
-                  label: 'Events Attended',
-                  value: '${profile.eventsAttended}',
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
+            PlutoStats(stats: <(String, String)>[
+              ('Points to spend', '${profile.pointsBalance}'),
+              ('Earned so far', '${profile.lifetimePoints}'),
+              ('Events attended', '${profile.eventsAttended}'),
+            ]),
+            const SizedBox(height: 20),
             Wrap(
               spacing: 10,
               runSpacing: 10,
               children: <Widget>[
                 ElevatedButton(
                   onPressed: () => context.go('/scan-qr'),
-                  child: const Text('Scan Event QR'),
+                  child: const Text('Scan event QR'),
                 ),
                 OutlinedButton(
                   onPressed: () => context.go('/shop'),
-                  child: const Text('Open Rewards Shop'),
+                  child: const Text('Open rewards shop'),
                 ),
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 24),
             Text(
-              'Tier: ${profile.tierName}',
+              '${profile.tierName} tier',
               style: TextStyle(
                 color: tierColor,
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
               ),
             ),
             const SizedBox(height: 8),
             LinearProgressIndicator(
               value: profile.tierProgress,
-              minHeight: 9,
+              minHeight: 8,
+              borderRadius: BorderRadius.circular(99),
               backgroundColor: Colors.white24,
               color: tierColor,
             ),
@@ -221,10 +223,10 @@ class _ProfilePageState extends State<ProfilePage> {
             Text(
               nextTier == null
                   ? 'Top tier unlocked.'
-                  : '${profile.pointsToNextTier} Pluto Points to next tier ($nextTier)',
+                  : '${profile.pointsToNextTier} more points to reach the next tier at $nextTier.',
               style: const TextStyle(color: Colors.white70),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 24),
             const Text(
               'Badges',
               style: TextStyle(
@@ -265,7 +267,7 @@ class _ProfilePageState extends State<ProfilePage> {
     return Card(
       color: PlutoColors.surface,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         child: StreamBuilder<List<PointsTransaction>>(
           stream: _profileRepository.watchRecentTransactions(uid: user.uid),
           builder: (BuildContext context,
@@ -277,18 +279,19 @@ class _ProfilePageState extends State<ProfilePage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 const Text(
-                  'Pluto Points History',
+                  'Points history',
                   style: TextStyle(
                     color: Colors.white,
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Attendance Pluto Points, redemptions, and adjustments appear here.',
-                  style: TextStyle(color: Colors.white70),
+                  'Points you earn at events and spend in the shop.',
+                  style: TextStyle(color: PlutoColors.muted),
                 ),
+                const SizedBox(height: 12),
                 if (snapshot.connectionState == ConnectionState.waiting)
                   const Padding(
                     padding: EdgeInsets.only(top: 14),
@@ -308,23 +311,27 @@ class _ProfilePageState extends State<ProfilePage> {
                   const Padding(
                     padding: EdgeInsets.only(top: 12),
                     child: Text(
-                      'No Pluto Points activity yet.',
+                      'Nothing here yet. Scan a QR code at an event to earn your first points.',
                       style: TextStyle(color: Colors.white70),
                     ),
                   ),
                 ...transactions.map((PointsTransaction transaction) {
                   final bool isGain = transaction.pointsDelta >= 0;
                   final Color valueColor =
-                      isGain ? Colors.greenAccent : Colors.orangeAccent;
+                      isGain ? PlutoColors.mint : PlutoColors.orange;
                   final String dateLabel = transaction.createdAt == null
-                      ? 'Pending timestamp'
-                      : DateFormat('yyyy-MM-dd HH:mm')
+                      ? 'Just now'
+                      : DateFormat('MMM d, y, h:mm a')
                           .format(transaction.createdAt!.toLocal());
 
-                  return Card(
-                    color: const Color(0xFF2B2038),
-                    margin: const EdgeInsets.only(top: 10),
+                  return DecoratedBox(
+                    decoration: const BoxDecoration(
+                      border: Border(
+                        top: BorderSide(color: Color(0x1FD4B2FF)),
+                      ),
+                    ),
                     child: ListTile(
+                      contentPadding: EdgeInsets.zero,
                       title: Text(
                         transaction.reason,
                         style: const TextStyle(color: Colors.white),
@@ -464,7 +471,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 children: <Widget>[
                   const Expanded(
                     child: Text(
-                      'My Profile',
+                      'My profile',
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 28,
@@ -479,7 +486,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       foregroundColor: Colors.white,
                     ),
                     icon: const Icon(Icons.logout),
-                    label: Text(_isSigningOut ? 'Signing out...' : 'Sign Out'),
+                    label: Text(_isSigningOut ? 'Signing out...' : 'Sign out'),
                   ),
                 ],
               ),
@@ -554,45 +561,6 @@ class _ProfilePageState extends State<ProfilePage> {
           ],
         );
       },
-    );
-  }
-}
-
-class _MetricChip extends StatelessWidget {
-  const _MetricChip({
-    required this.label,
-    required this.value,
-  });
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: Colors.white10,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
-            label,
-            style: const TextStyle(color: Colors.white70),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

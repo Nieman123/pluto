@@ -9,6 +9,7 @@ import 'src/email_verification.dart';
 import 'src/google_auth.dart';
 import 'src/legal_links.dart';
 import 'src/nav_bar/nav_bar.dart';
+import 'src/theme/pluto_ui.dart';
 import 'src/ticket_access_store.dart';
 import 'src/ticket_account_flow.dart';
 import 'user_profile_repository.dart';
@@ -22,12 +23,12 @@ class SignUpPage extends StatefulWidget {
 }
 
 class _SignUpPageState extends State<SignUpPage> {
-  static const Color _panelColor = Color(0xE60C0910);
-  static const Color _panelAltColor = Color(0xCC16101D);
+  static const Color _panelColor = PlutoColors.surface;
+  static const Color _panelAltColor = Color(0xFF1B1524);
   static const Color _fieldColor = Color(0xFF15111B);
   static const Color _textColor = Color(0xFFF4EFF8);
-  static const Color _mutedTextColor = Color(0xB8F4EFF8);
-  static const Color _accentColor = Color(0xFFD49CFF);
+  static const Color _mutedTextColor = PlutoColors.muted;
+  static const Color _accentColor = PlutoColors.lilac;
   static const Color _primaryButtonColor = Color(0xFF7F48D6);
 
   final UserProfileRepository _profileRepository = UserProfileRepository();
@@ -325,6 +326,8 @@ class _SignUpPageState extends State<SignUpPage> {
                                     _buildPitchPanel(isWide),
                                     const SizedBox(height: 22),
                                     _buildSignUpForm(),
+                                    const SizedBox(height: 22),
+                                    _buildBenefits(),
                                   ],
                                 ),
                         ),
@@ -368,8 +371,7 @@ class _SignUpPageState extends State<SignUpPage> {
               color: _textColor,
               fontSize: isWide ? 42 : 30,
               height: 1.05,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 0,
+              fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 14),
@@ -382,13 +384,20 @@ class _SignUpPageState extends State<SignUpPage> {
                 color: _mutedTextColor,
                 fontSize: 17,
                 height: 1.5,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0,
               ),
             ),
           ),
-          const SizedBox(height: 26),
-          Container(
+          if (isWide) ...<Widget>[
+            const SizedBox(height: 26),
+            _buildBenefits(),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBenefits() {
+    return Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
               color: _panelAltColor,
@@ -417,10 +426,7 @@ class _SignUpPageState extends State<SignUpPage> {
                 ),
               ],
             ),
-          ),
-        ],
-      ),
-    );
+          );
   }
 
   Widget _buildSignUpForm() {
@@ -429,14 +435,7 @@ class _SignUpPageState extends State<SignUpPage> {
       decoration: BoxDecoration(
         color: _panelColor,
         borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: Colors.white24),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.32),
-            blurRadius: 22,
-            offset: const Offset(0, 14),
-          ),
-        ],
+        border: Border.all(color: const Color(0x33D4B2FF)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -449,8 +448,7 @@ class _SignUpPageState extends State<SignUpPage> {
             style: const TextStyle(
               color: _textColor,
               fontSize: 24,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 0,
+              fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 7),
@@ -462,40 +460,12 @@ class _SignUpPageState extends State<SignUpPage> {
               color: _mutedTextColor,
               fontSize: 14,
               height: 1.45,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0,
             ),
           ),
           const SizedBox(height: 18),
-          SizedBox(
-            height: 48,
-            child: OutlinedButton.icon(
-              onPressed: _isBusy ? null : _signUpWithGoogle,
-              style: OutlinedButton.styleFrom(
-                backgroundColor: const Color(0xFFF8F4FC),
-                foregroundColor: const Color(0xFF17121D),
-                disabledBackgroundColor: Colors.white24,
-                disabledForegroundColor: Colors.white54,
-                side: const BorderSide(color: Color(0xFFE7DEEF)),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-              icon: Image.network(
-                'https://www.gstatic.com/marketing-cms/assets/images/d5/dc/cfe9ce8b4425b410b49b7f2dd3f3/g.webp',
-                width: 20,
-                height: 20,
-                fit: BoxFit.contain,
-                errorBuilder: (
-                  BuildContext context,
-                  Object error,
-                  StackTrace? stackTrace,
-                ) {
-                  return const Icon(Icons.account_circle_outlined, size: 20);
-                },
-              ),
-              label: const Text('Sign up with Google'),
-            ),
+          GoogleSignInButton(
+            label: 'Sign up with Google',
+            onPressed: _isBusy ? null : _signUpWithGoogle,
           ),
           if (offersAppleSignIn) ...[
             const SizedBox(height: 12),
@@ -643,15 +613,6 @@ class _SignUpPageState extends State<SignUpPage> {
             height: 48,
             child: ElevatedButton.icon(
               onPressed: _isBusy ? null : _createAccount,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _primaryButtonColor,
-                foregroundColor: _textColor,
-                disabledBackgroundColor: Colors.white12,
-                disabledForegroundColor: Colors.white54,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
               icon: _isBusy
                   ? const SizedBox(
                       width: 18,
@@ -662,7 +623,7 @@ class _SignUpPageState extends State<SignUpPage> {
                       ),
                     )
                   : const Icon(Icons.person_add_alt_1),
-              label: Text(_isBusy ? 'Creating Account' : 'Create Account'),
+              label: Text(_isBusy ? 'Creating account...' : 'Create Account'),
             ),
           ),
           const SizedBox(height: 14),
@@ -675,7 +636,6 @@ class _SignUpPageState extends State<SignUpPage> {
                 'Already have an account?',
                 style: TextStyle(
                   color: _mutedTextColor,
-                  fontWeight: FontWeight.w600,
                 ),
               ),
               TextButton(
@@ -710,7 +670,7 @@ class _SignUpPageState extends State<SignUpPage> {
           decoration: BoxDecoration(
             color: _panelColor,
             borderRadius: BorderRadius.circular(26),
-            border: Border.all(color: Colors.white24),
+            border: Border.all(color: const Color(0x33D4B2FF)),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -722,14 +682,13 @@ class _SignUpPageState extends State<SignUpPage> {
               ),
               const SizedBox(height: 12),
               const Text(
-                'You are already signed in.',
+                'You’re already signed in',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: _textColor,
                   fontSize: 24,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 0,
-                ),
+                  fontWeight: FontWeight.w700,
+                  ),
               ),
               const SizedBox(height: 8),
               Text(
@@ -737,7 +696,6 @@ class _SignUpPageState extends State<SignUpPage> {
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                   color: _mutedTextColor,
-                  fontWeight: FontWeight.w600,
                 ),
               ),
               EmailVerificationPanel(key: ValueKey(user.uid), user: user),
@@ -746,12 +704,7 @@ class _SignUpPageState extends State<SignUpPage> {
                 width: double.infinity,
                 child: ElevatedButton(
                   onPressed: () => context.go('/'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: _primaryButtonColor,
-                    foregroundColor: _textColor,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                  child: const Text('Open Home'),
+                  child: const Text('Go to home'),
                 ),
               ),
             ],
@@ -802,9 +755,8 @@ class _BenefitRow extends StatelessWidget {
                 style: const TextStyle(
                   color: _SignUpPageState._textColor,
                   fontSize: 15,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 0,
-                ),
+                  fontWeight: FontWeight.w700,
+                  ),
               ),
               const SizedBox(height: 3),
               Text(
@@ -813,9 +765,7 @@ class _BenefitRow extends StatelessWidget {
                   color: _SignUpPageState._mutedTextColor,
                   fontSize: 13,
                   height: 1.4,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0,
-                ),
+                  ),
               ),
             ],
           ),

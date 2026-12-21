@@ -2,6 +2,7 @@
 const paths = {
   events: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18"/>',
   orders: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 7h6M9 11h6M9 15h3"/>',
+  filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
   health: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
   scan: '<path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5M4 12h16"/>',
   page: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 8h18M7 5.5h.01M10 5.5h.01M7 12h10M7 16h6"/>',
@@ -32,7 +33,7 @@ const ids = {
   'event-communications': 'mail', 'event-waitlist': 'list', 'event-attendance': 'people',
   'event-cash': 'cash', 'event-scanner-pins': 'key', 'event-roles': 'people',
   'event-promoter-stats': 'chart', 'performance-refresh': 'refresh', 'summary-refresh': 'refresh',
-  'order-export': 'download', 'order-retry': 'refresh', 'all-order-export': 'download',
+  'order-export': 'download', 'order-reconcile': 'refresh', 'all-order-export': 'download',
 };
 function iconName(control) {
   if (ids[control.id]) return ids[control.id];
@@ -44,7 +45,8 @@ function iconName(control) {
   const command = control.dataset.eventAction;
   if (command) return { preview: 'page', history: 'list', publish: 'check', duplicate: 'copy', archive: 'orders', unpublish: 'edit', cancel: 'trash' }[command];
   const label = control.textContent.trim();
-  if (/^(Save|Apply)/i.test(label)) return 'save';
+  if (/^Apply/i.test(label)) return 'filter';
+  if (/^Save/i.test(label)) return 'save';
   if (/^(Refresh|Retry|Sync)/i.test(label)) return 'refresh';
   if (/^(Export|Download)/i.test(label)) return 'download';
   if (/^(Add|Create|\+)/i.test(label)) return 'plus';

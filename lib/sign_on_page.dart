@@ -10,6 +10,7 @@ import 'src/email_verification.dart';
 import 'src/google_auth.dart';
 import 'src/nav_bar/nav_bar.dart';
 import 'src/scanner/scanner_pin_entry.dart';
+import 'src/theme/pluto_ui.dart';
 import 'src/ticket_access_store.dart';
 import 'src/ticket_account_flow.dart';
 
@@ -90,20 +91,6 @@ class _SignOnPageState extends State<SignOnPage> {
     _emailFocusNode.dispose();
     _passwordFocusNode.dispose();
     super.dispose();
-  }
-
-  InputDecoration _inputDecoration(String labelText) {
-    return InputDecoration(
-      labelText: labelText,
-      labelStyle: const TextStyle(color: Colors.white70),
-      border: const OutlineInputBorder(),
-      enabledBorder: const OutlineInputBorder(
-        borderSide: BorderSide(color: Colors.white54),
-      ),
-      focusedBorder: const OutlineInputBorder(
-        borderSide: BorderSide(color: Colors.white),
-      ),
-    );
   }
 
   void _openPasswordStep(_CredentialAction action) {
@@ -275,8 +262,8 @@ class _SignOnPageState extends State<SignOnPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
                     SizedBox(
-                      width: 132,
-                      height: 132,
+                      width: 96,
+                      height: 96,
                       child: Image.asset(
                         'assets/experience/pluto-logo-small.webp',
                         fit: BoxFit.contain,
@@ -284,14 +271,14 @@ class _SignOnPageState extends State<SignOnPage> {
                     ),
                     const SizedBox(height: 14),
                     Card(
-                      color: Colors.black.withValues(alpha: 0.6),
+                      color: PlutoColors.surface,
                       elevation: 0,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(26),
-                        side: const BorderSide(color: Colors.white24),
+                        side: const BorderSide(color: Color(0x33D4B2FF)),
                       ),
                       child: Padding(
-                        padding: const EdgeInsets.all(20),
+                        padding: const EdgeInsets.all(24),
                         child: StreamBuilder<User?>(
                           stream: FirebaseAuth.instance.userChanges(),
                           builder: (BuildContext context,
@@ -309,7 +296,7 @@ class _SignOnPageState extends State<SignOnPage> {
                                   ),
                                   const SizedBox(height: 10),
                                   const Text(
-                                    'You are signed in.',
+                                    'You’re signed in',
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
                                       fontSize: 24,
@@ -319,13 +306,13 @@ class _SignOnPageState extends State<SignOnPage> {
                                   ),
                                   const SizedBox(height: 12),
                                   Text(
-                                    'Email: ${user.email ?? 'No email'}',
+                                    user.email ?? 'No email on this account',
                                     textAlign: TextAlign.center,
                                     style:
                                         const TextStyle(color: Colors.white70),
                                   ),
                                   Text(
-                                    'UID: ${user.uid}',
+                                    'Account ID: ${user.uid}',
                                     textAlign: TextAlign.center,
                                     style:
                                         const TextStyle(color: Colors.white70),
@@ -340,24 +327,24 @@ class _SignOnPageState extends State<SignOnPage> {
                                     children: <Widget>[
                                       ElevatedButton(
                                         onPressed: _isBusy ? null : _signOut,
-                                        child: const Text('Sign Out'),
+                                        child: const Text('Sign out'),
                                       ),
                                       _AdminOnly(
                                         builder: (BuildContext context) {
                                           return ElevatedButton(
                                             onPressed: () =>
                                                 context.go('/admin'),
-                                            child: const Text('Open Admin'),
+                                            child: const Text('Open admin'),
                                           );
                                         },
                                       ),
                                       ElevatedButton(
                                         onPressed: () => context.go('/scan-qr'),
-                                        child: const Text('Open Scanner'),
+                                        child: const Text('Open scanner'),
                                       ),
                                       ElevatedButton(
                                         onPressed: () => context.go('/shop'),
-                                        child: const Text('Open Rewards Shop'),
+                                        child: const Text('Open rewards shop'),
                                       ),
                                     ],
                                   ),
@@ -388,7 +375,7 @@ class _SignOnPageState extends State<SignOnPage> {
                                 Text(
                                   _showPasswordStep
                                       ? _emailController.text.trim()
-                                      : 'Sign up to start earning Pluto Points and more',
+                                      : 'Your tickets, points and festivals in one place.',
                                   textAlign: TextAlign.center,
                                   style: const TextStyle(color: Colors.white70),
                                 ),
@@ -402,25 +389,20 @@ class _SignOnPageState extends State<SignOnPage> {
                                     textInputAction: TextInputAction.next,
                                     onSubmitted: (_) => _openPasswordStep(
                                         _CredentialAction.signIn),
-                                    style: const TextStyle(color: Colors.white),
-                                    cursorColor: Colors.white,
-                                    decoration:
-                                        _inputDecoration('Email').copyWith(
+                                    decoration: const InputDecoration(
+                                      labelText: 'Email',
                                       hintText: 'you@example.com',
-                                      hintStyle: const TextStyle(
-                                        color: Colors.white54,
-                                      ),
-                                      suffixIcon: IconButton(
-                                        onPressed: _isBusy
-                                            ? null
-                                            : () => _openPasswordStep(
-                                                _CredentialAction.signIn),
-                                        icon: const Icon(
-                                          Icons.arrow_forward_rounded,
-                                          color: Colors.white,
-                                        ),
-                                        tooltip: 'Continue',
-                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: FilledButton(
+                                      onPressed: _isBusy
+                                          ? null
+                                          : () => _openPasswordStep(
+                                              _CredentialAction.signIn),
+                                      child: const Text('Continue'),
                                     ),
                                   ),
                                   const SizedBox(height: 16),
@@ -452,30 +434,10 @@ class _SignOnPageState extends State<SignOnPage> {
                                     ],
                                   ),
                                   const SizedBox(height: 16),
-                                  SizedBox(
-                                    width: double.infinity,
-                                    child: OutlinedButton.icon(
-                                      onPressed:
-                                          _isBusy ? null : _signInWithGoogle,
-                                      style: OutlinedButton.styleFrom(
-                                        backgroundColor: Colors.white,
-                                        foregroundColor:
-                                            const Color(0xFF202124),
-                                        side: const BorderSide(
-                                          color: Color(0xFFDADCE0),
-                                        ),
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 14,
-                                        ),
-                                      ),
-                                      icon: Image.network(
-                                        'https://www.gstatic.com/marketing-cms/assets/images/d5/dc/cfe9ce8b4425b410b49b7f2dd3f3/g.webp',
-                                        width: 20,
-                                        height: 20,
-                                        fit: BoxFit.contain,
-                                      ),
-                                      label: const Text('Continue with Google'),
-                                    ),
+                                  GoogleSignInButton(
+                                    label: 'Continue with Google',
+                                    onPressed:
+                                        _isBusy ? null : _signInWithGoogle,
                                   ),
                                   if (offersAppleSignIn) ...[
                                     const SizedBox(height: 12),
@@ -483,35 +445,12 @@ class _SignOnPageState extends State<SignOnPage> {
                                         onPressed:
                                             _isBusy ? null : _signInWithApple),
                                   ],
-                                  const SizedBox(height: 16),
-                                  const Row(
-                                    children: <Widget>[
-                                      Expanded(
-                                        child: Divider(
-                                          color: Colors.white24,
-                                          thickness: 1,
-                                        ),
-                                      ),
-                                      Padding(
-                                        padding: EdgeInsets.symmetric(
-                                            horizontal: 10),
-                                        child: Text(
-                                          "Don't have an account?",
-                                          style: TextStyle(
-                                            color: Colors.white70,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                      Expanded(
-                                        child: Divider(
-                                          color: Colors.white24,
-                                          thickness: 1,
-                                        ),
-                                      ),
-                                    ],
+                                  const SizedBox(height: 20),
+                                  const Text(
+                                    'New to Pluto?',
+                                    style: TextStyle(color: PlutoColors.muted),
                                   ),
-                                  const SizedBox(height: 16),
+                                  const SizedBox(height: 8),
                                   SizedBox(
                                     width: double.infinity,
                                     child: OutlinedButton(
@@ -519,17 +458,6 @@ class _SignOnPageState extends State<SignOnPage> {
                                           ? null
                                           : () => _openPasswordStep(
                                               _CredentialAction.createAccount),
-                                      style: OutlinedButton.styleFrom(
-                                        backgroundColor: Colors.white,
-                                        foregroundColor:
-                                            const Color(0xFF202124),
-                                        side: const BorderSide(
-                                          color: Color(0xFFDADCE0),
-                                        ),
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 14,
-                                        ),
-                                      ),
                                       child: const Text('Create account'),
                                     ),
                                   ),
@@ -542,10 +470,8 @@ class _SignOnPageState extends State<SignOnPage> {
                                       obscureText: true,
                                       textInputAction: TextInputAction.done,
                                       onSubmitted: (_) => _submitPasswordStep(),
-                                      style:
-                                          const TextStyle(color: Colors.white),
-                                      cursorColor: Colors.white,
-                                      decoration: _inputDecoration('Password'),
+                                      decoration: const InputDecoration(
+                                          labelText: 'Password'),
                                     ),
                                   ),
                                   const SizedBox(height: 14),
@@ -554,15 +480,6 @@ class _SignOnPageState extends State<SignOnPage> {
                                     child: ElevatedButton(
                                       onPressed:
                                           _isBusy ? null : _submitPasswordStep,
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor:
-                                            const Color(0xFFBCA1F2),
-                                        foregroundColor:
-                                            const Color(0xFF21132C),
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 14,
-                                        ),
-                                      ),
                                       child: Text(
                                         createAccountFlow
                                             ? 'Create Account'
@@ -631,8 +548,8 @@ class _SignOnPageState extends State<SignOnPage> {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
-                  color: Colors.black87,
-                  borderRadius: BorderRadius.circular(8),
+                  color: const Color(0xFF3A2850),
+                  borderRadius: BorderRadius.circular(16),
                 ),
                 child: Text(
                   _statusMessage,
