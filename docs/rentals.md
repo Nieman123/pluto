@@ -4,7 +4,13 @@ The public catalog lives at `/rentals`. Manage listings in the Flutter app under
 **Admin → Rentals** (`/app/admin/rentals`). The editor supports descriptions,
 categories, quantities, sorting, product links, photo uploads or URLs, visibility,
 and two pricing modes: **Contact For Quote** or a USD price with an optional unit
-such as “per day”. All inquiries use `contact@pluto.events`.
+such as “per day”. All inquiries go to `contact@pluto.events`.
+
+The quote form at the bottom of the page posts to `/rentals`. Each request is saved
+in Firestore's `rentalInquiries` collection, then emailed to `contact@pluto.events`
+with the customer as the reply-to address. If the email fails, the customer is asked
+to email directly and the saved record keeps `emailed: false`. The form needs the
+existing `RESEND_API_KEY` secret and no JavaScript.
 
 Listings are stored in Firestore's `rentalItems` collection. Prices are integer
 cents; quote listings have `priceCents: null`. Only active listings appear on the

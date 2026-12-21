@@ -7,7 +7,7 @@
       <p class="hero-copy">Big sound. Brilliant light. Power to keep it going. Explore our gear and get in touch about your next event.</p>
       <div class="hero-actions">
         <a class="button button-primary button-large" href="#rental-inventory">Explore the gear ↓</a>
-        <a class="button button-quiet button-large" href="mailto:{{ rentalContactEmail }}?subject=Event%20rental%20inquiry">Contact For Quote ↗</a>
+        <a class="button button-quiet button-large" href="#rental-quote">Get a quote ↓</a>
       </div>
     </div>
     <div class="rentals-hero-art" aria-hidden="true">
@@ -61,10 +61,33 @@
       {% endfor %}
     {% endif %}
   </section>
-  <section class="statement-band rentals-contact" aria-labelledby="rental-contact-title">
+  <section class="statement-band rentals-contact" id="rental-quote" aria-labelledby="rental-contact-title">
     <p class="eyebrow">LET’S PUT IT TOGETHER</p>
     <h2 id="rental-contact-title">Tell us what you’re planning.</h2>
-    <p>A few pieces or a bigger setup — send us your date, location, and wish list. We’ll help you figure out the gear and confirm what’s available.</p>
+    {% if inquiry and inquiry.sent %}
+      <p class="rental-form-status" role="status">Got it, thanks! We’ll get back to you by email with availability and a price.</p>
+    {% else %}
+      <p>A few pieces or a bigger setup. Send us your date, location, and wish list, and we’ll confirm what’s available and what it costs.</p>
+      {% set values = inquiry.values if inquiry else {} %}
+      {% if inquiry and inquiry.error %}<p class="rental-form-status rental-form-error" role="alert">{{ inquiry.error }}</p>{% endif %}
+      <form class="rental-form" method="post" action="/rentals#rental-quote">
+        <label>Name<input name="name" autocomplete="name" maxlength="100" required value="{{ values.name }}"></label>
+        <label>Email<input name="email" type="email" autocomplete="email" maxlength="254" required value="{{ values.email }}"></label>
+        <label>Phone (optional)<input name="phone" type="tel" autocomplete="tel" maxlength="40" value="{{ values.phone }}"></label>
+        <label>Event date<input name="eventDate" type="date" value="{{ values.eventDate }}"></label>
+        <label>Venue or town<input name="location" maxlength="160" value="{{ values.location }}"></label>
+        <label>Expected guests<input name="guests" maxlength="40" value="{{ values.guests }}"></label>
+        {% if rentalTitles and rentalTitles.length %}
+          <fieldset>
+            <legend>What do you need?</legend>
+            {% for title in rentalTitles %}<label class="rental-form-choice"><input type="checkbox" name="gear" value="{{ title }}"{% if values.gear and title in values.gear %} checked{% endif %}>{{ title }}</label>{% endfor %}
+          </fieldset>
+        {% endif %}
+        <label class="rental-form-wide">Anything else? Indoor or outdoor, delivery, setup help<textarea name="details" rows="4" maxlength="3000">{{ values.details }}</textarea></label>
+        <label class="rental-form-trap" aria-hidden="true">Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label>
+        <button class="button button-primary button-large" type="submit">Request a quote</button>
+      </form>
+    {% endif %}
     <a class="text-link" href="mailto:{{ rentalContactEmail }}?subject=Event%20rental%20inquiry">{{ rentalContactEmail }} ↗</a>
   </section>
 {% endblock %}

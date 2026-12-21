@@ -68,8 +68,46 @@ test('public rentals route uses the starter inventory only in explicit local pre
     const response=await fetch(`http://127.0.0.1:${server.address().port}/rentals`);
     assert.equal(response.status,200);
     const html=await response.text();
-    assert.match(html,/Equipment Rentals/);
+    assert.match(html,/Generator Rentals in Asheville/);
     assert.equal((html.match(/<article class="rental-card"/g)||[]).length,6);
     assert.match(html,/CollectionPage/);
   } finally { await new Promise(resolve=>server.close(resolve)); }
+});
+
+const {readInquiry, checkInquiry, inquiryEmail, submitInquiry} = require('../lib/rental-inquiry');
+const {allowedSiteOrigins} = require('../lib/deployment-config');
+const valid = {name:'Sam',email:'Sam@Example.com',eventDate:'2027-05-01',location:'Asheville',gear:['BASSBOSS ZV-28'],details:'Outdoor'};
+function fakeDb() {
+  const saved = new Map(); let next = 0;
+  const doc = path => ({id:path.split('/')[1],path,get:async()=>({data:()=>saved.get(path)}),
+    set:async value=>{saved.set(path,value);},update:async value=>{saved.set(path,{...saved.get(path),...value});}});
+  const db = {collection:name=>({doc:id=>doc(`${name}/${id||`auto-${++next}`}`)}),
+    runTransaction:async run=>run({get:ref=>ref.get(),set:(ref,value)=>saved.set(ref.path,value)})};
+  return {db, inquiries:()=>[...saved].filter(([path])=>path.startsWith('rentalInquiries/')).map(([,value])=>value)};
+}
+const post = (body, headers = {}) => { const all={origin:[...allowedSiteOrigins()][0],...headers}; return {body,get:name=>all[name]}; };
+test('rental inquiries are cleaned, validated and safe in email headers', () => {
+  const inquiry=readInquiry({...valid,name:'Sam\r\nBcc: x@y.z',gear:'Laser'});
+  assert.equal(inquiry.name,'Sam Bcc: x@y.z'); assert.equal(inquiry.email,'sam@example.com'); assert.deepEqual(inquiry.gear,['Laser']);
+  checkInquiry(inquiry);
+  const message=inquiryEmail(inquiry,true);
+  assert.equal(message.reply_to,'sam@example.com'); assert.match(message.subject,/^\[STAGING\] Rental request/); assert.doesNotMatch(message.subject,/[\r\n]/);
+  for (const bad of [{name:''},{email:'nope'},{eventDate:'soon'},{gear:[],details:''}]) assert.throws(()=>checkInquiry(readInquiry({...valid,...bad})));
+});
+test('a rental inquiry is saved and emailed; bots, other sites and floods are not', async () => {
+  const {db,inquiries}=fakeDb(), sent=[]; const deliver=async(id,inquiry)=>{sent.push(inquiry);};
+  assert.equal((await submitInquiry(post(valid),db,deliver)).sent,true);
+  assert.equal(inquiries().length,1); assert.equal(inquiries()[0].emailed,true); assert.equal(sent.length,1);
+  assert.equal((await submitInquiry(post({...valid,website:'spam'}),db,deliver)).sent,true);
+  assert.equal((await submitInquiry(post(valid,{origin:'https://evil.example'}),db,deliver)).status,403);
+  assert.equal(inquiries().length,1);
+  for (let i=0;i<4;i++) await submitInquiry(post(valid),db,deliver);
+  assert.equal((await submitInquiry(post(valid),db,deliver)).status,429); assert.equal(sent.length,5);
+});
+test('an undelivered rental inquiry stays saved and the customer is told to email', async () => {
+  const {db,inquiries}=fakeDb();
+  const inquiry=await submitInquiry(post(valid),db,async()=>{throw new Error('down');});
+  assert.equal(inquiry.status,503); assert.equal(inquiries()[0].emailed,false);
+  const html=render(initial.map(item=>normalizeRental(item.id,item)),{inquiry,rentalTitles:['BASSBOSS ZV-28']});
+  assert.match(html,/Please email contact@pluto\.events instead/); assert.match(html,/value="sam@example\.com"/); assert.match(html,/value="BASSBOSS ZV-28" checked/);
 });

@@ -21,8 +21,9 @@ export { ticketingPlanPushWorker } from './ticketing/plan-push';
 export { adminMcp } from './admin-mcp';
 import { legalRouter } from './legal-pages';
 export { ticketingFinancialWorker, ticketingFinancialBackfillWorker, ticketingMaintenance, ticketingCheckoutExpiry, ticketingWebhookWorker, ticketingEmailWorker, ticketingCampaignWorker, ticketingRecoveryRequestWorker, ticketingCommunicationMaintenance, ticketingEmailMaintenance, ticketingHealthMaintenance } from './ticketing/workers';
-import { normalizeRental, groupRentals, rentalContactEmail, type PublicRental } from './rentals-data';
+import { normalizeRental, groupRentals, sortRentals, rentalContactEmail, type PublicRental } from './rentals-data';
 import { seedRentals } from './rentals-seed';
+import { inquiryBody, submitInquiry, type InquiryResult } from './rental-inquiry';
 import { securityHeaders } from './security-headers';
 import { loadFestivalCalendar, parseSetIds } from './festival-calendar';
 import { loadHomepageEvents } from './public-events';
@@ -104,8 +105,8 @@ function pageMeta(path: string) {
   }
   if (path === '/rentals') {
     return {
-      title: 'Equipment Rentals | Pluto Events',
-      description: 'Rent sound, lighting, and power equipment from Pluto Events. Explore our inventory and contact us for a quote.',
+      title: 'Sound System, Laser & Generator Rentals in Asheville | Pluto Events',
+      description: 'Rent a BASSBOSS sound system, stage lasers, DJ gear, string lights or a 16kW generator in Asheville and Western North Carolina. Get a quote from Pluto Events.',
       canonical: 'https://pluto.events/rentals',
       image: 'https://pluto.events/gallery/manafest-2026/manafest-2026-forest-dance-floor.webp',
     };
@@ -297,7 +298,7 @@ app.get('/__deployment', (_request, response) => {
     ...(config.environment === 'emulator' ? { previewInstance: process.env.PLUTO_CI_PREVIEW_ID || '' } : {}) });
 });
 
-app.get('/rentals', async (_request: Request, response: Response) => {
+async function renderRentals(response: Response, inquiry?: InquiryResult) {
   let rentals: PublicRental[] = [];
   let rentalsUnavailable = false;
   try {
@@ -315,13 +316,22 @@ app.get('/rentals', async (_request: Request, response: Response) => {
   }
   response.render('rentals', {
     ...commonContext('/rentals'), rentalContactEmail,
-    rentalGroups: groupRentals(rentals), rentalsUnavailable,
+    rentalGroups: groupRentals(rentals), rentalsUnavailable, inquiry,
+    rentalTitles: sortRentals(rentals).map(rental => rental.title),
     jsonLd: serializeJsonLd({
       '@context': 'https://schema.org', '@type': 'CollectionPage',
       name: 'Pluto Equipment Rentals', url: 'https://pluto.events/rentals',
       description: pageMeta('/rentals').description,
     }),
   });
+}
+
+app.get('/rentals', async (_request: Request, response: Response) => { await renderRentals(response); });
+// A plain form post, so requests work without JavaScript and in in-app browsers.
+app.post('/rentals', inquiryBody, async (request: Request, response: Response) => {
+  const inquiry = await submitInquiry(request, db);
+  response.status(inquiry.status).set('Cache-Control', 'private, no-store');
+  await renderRentals(response, inquiry);
 });
 
 app.use((_request: Request, response: Response) => {

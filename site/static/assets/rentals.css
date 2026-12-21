@@ -40,3 +40,17 @@
   .rental-actions { width: 100%; }
   .rental-actions .button { width: 100%; }
 }
+/* Quote request form */
+.rental-form { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; width: 100%; max-width: 760px; margin: 32px 0; text-align: left; }
+.rental-form label { font-size: .85rem; color: var(--text); }
+.rental-form input:not([type=checkbox]), .rental-form textarea { display: block; width: 100%; min-width: 0; min-height: 48px; margin-top: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: #111011; color: var(--text); font: inherit; font-size: 1rem; color-scheme: dark; }
+.rental-form :focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+.rental-form fieldset { grid-column: 1 / -1; margin: 0; padding: 16px; border: 1px solid var(--line); border-radius: 8px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px 18px; }
+.rental-form legend { padding: 0 6px; font-size: .85rem; }
+.rental-form-choice { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.rental-form-choice input { width: 20px; height: 20px; flex-shrink: 0; accent-color: var(--orange); }
+.rental-form-wide, .rental-form .button { grid-column: 1 / -1; }
+.rental-form-trap { position: absolute; left: -9999px; }
+.rental-form-status { max-width: 760px; padding: 16px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); }
+.rental-form-error { border-color: #ff938d; }
+@media (max-width: 680px) { .rental-form, .rental-form fieldset { grid-template-columns: minmax(0,1fr); } }
