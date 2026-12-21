@@ -85,6 +85,8 @@ async function mockedRequests(page, path) {
     const retained = await queue(page); assert.equal(retained.length, 1); assert.equal(retained[0].keyRotationBlocked, true); assert.equal(retained[0].qr, ticket.qr);
     assert.equal((await db.collection('ticketingTickets').doc(ticket.id).get()).data().admission, null, 'the revoked-key simulation cannot record real admission');
     await page.reload(); await page.locator('#scanner-session:not([hidden])').waitFor();
+    // The duplicate guard needs the restored manifest, not just the session.
+    await page.locator('#admission-cache-status').filter({ hasText: '1 queued scans' }).waitFor();
     await page.locator('[name=qr]').fill(ticket.qr); await page.locator('#admission-form button').click(); await page.locator('#ticketing-message').filter({ hasText: 'unresolved offline admission' }).waitFor();
     assert.equal((await db.collection('ticketingTickets').doc(ticket.id).get()).data().admission, null);
     const reportDownload = page.waitForEvent('download'); await page.locator('#admission-export').click();
@@ -117,6 +119,9 @@ async function mockedRequests(page, path) {
     const archivedDownload = page.waitForEvent('download'); await page.locator('#admission-export').click();
     const archived = JSON.parse(await readFile(await (await archivedDownload).path(), 'utf8'));
     assert.equal(archived.records[0].reviewedBy, 'ticketing-preview-admin'); assert.ok(archived.records[0].note);
+    // The scanner ignores another scan for 1.8 seconds after the last one.
+    // A fast machine can finish the whole review above inside that window.
+    await page.waitForTimeout(2000);
     await page.locator('[name=qr]').fill(ticket.qr); await page.locator('#admission-form button').click(); await page.locator('#admission-results > article').filter({ hasText: 'ACCEPTED' }).waitFor();
     assert.ok((await db.collection('ticketingTickets').doc(ticket.id).get()).data().admission, 'a fresh authorized scan works after organizer review clears the device hold');
     console.log('Rotation recovery browser passed: refreshed keys, retained/exported blocked queue, duplicate guard, fresh manager authorization and local review without admission.');
