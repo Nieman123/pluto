@@ -406,7 +406,7 @@ class _AdminPageState extends State<AdminPage> {
       context,
       title: 'Delete this reward?',
       body: '"${rewardItem.name}" leaves the reward shop. Past redemptions stay in '
-          'members\' history.',
+          "members' history.",
     );
     if (!shouldDelete) {
       return;
@@ -1695,9 +1695,11 @@ class _AdminPageState extends State<AdminPage> {
                   tone: qr.isActive ? AdminTone.good : AdminTone.quiet,
                 ),
                 details: <String>[
-                  '${qr.pointsAwarded} points, claimed ${qr.totalClaims} '
-                      '${qr.totalClaims == 1 ? 'time' : 'times'}'
-                      '${qr.ticketRequired ? '' : ', no ticket needed'}',
+                  <String>[
+                    '${qr.pointsAwarded} points',
+                    'claimed ${qr.totalClaims} ${qr.totalClaims == 1 ? 'time' : 'times'}',
+                    if (!qr.ticketRequired) 'no ticket needed',
+                  ].join(', '),
                   qr.notes,
                 ],
                 selected: _editor == _AdminEditor.eventQr &&
@@ -1778,10 +1780,13 @@ class _AdminPageState extends State<AdminPage> {
               AdminRow(
                 title: _claimIdentityLabel(claim),
                 details: <String>[
-                  claim.eventName.isEmpty ? 'Untitled event' : claim.eventName,
+                  if (claim.eventName.isEmpty)
+                    'Untitled event'
+                  else
+                    claim.eventName,
                   <String>[
                     _formatDate(claim.createdAt),
-                    claim.code.isEmpty ? claim.eventQrCodeId : claim.code,
+                    if (claim.code.isEmpty) claim.eventQrCodeId else claim.code,
                   ].where((String part) => part.isNotEmpty).join(', '),
                 ],
                 trailing: <Widget>[
