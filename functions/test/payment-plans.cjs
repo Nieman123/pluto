@@ -251,7 +251,7 @@ test('plans store proof of agreement, pause and resume, and stop charging when t
       actor, { ip: '203.0.113.9', forwardedFor: '198.51.100.7, 203.0.113.9', userAgent: 'TestBrowser/1.0' });
     let plan = (await h.service.plan(started.planId).get()).data();
     assert.equal(plan.consent.ip, '203.0.113.9'); assert.equal(plan.consent.forwardedFor, '198.51.100.7, 203.0.113.9'); assert.equal(plan.consent.userAgent, 'TestBrowser/1.0');
-    assert.equal(plan.consent.termsVersion, '2026-12-18'); assert.equal(plan.consent.platform, 'web');
+    assert.equal(plan.consent.termsVersion, '2026-12-21'); assert.equal(plan.consent.platform, 'web');
     assert.deepEqual(plan.consent.scheduleShown, plan.schedule.map(e => ({ dueAt: e.dueAt, amount: e.amount })), 'the exact schedule shown is kept');
     assert.ok(Math.abs(plan.consent.agreedAt - Date.now()) < 60000);
     await payDeposit(h, started.planId);

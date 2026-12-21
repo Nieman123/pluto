@@ -20,7 +20,7 @@ import {
 
 const day = 86400000;
 /** Bump when the payment plan terms on /terms#payment-plans change. Stored on every plan as proof of what the buyer agreed to. */
-export const planTermsVersion = '2026-12-18';
+export const planTermsVersion = '2026-12-21';
 export const planOpenStatuses = ['provisioning', 'open'];
 export const planLiveStatuses = ['active', 'past-due'];
 const terminal = ['paid', 'cancelled', 'refunded', 'expired'];
