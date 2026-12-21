@@ -40,9 +40,9 @@ async function semantics() { await page.locator('flt-semantics-placeholder').eva
     });
     // Redeeming spends points, so the shop asks before sending the request.
     const redeem = async () => { await button.click(); await page.getByRole('button', { name: 'Not now', exact: true }).waitFor(); await page.getByRole('button', { name: 'Redeem', exact: true }).last().click(); };
-    await redeem(); await page.getByText(/Redeem failed:.*Response unavailable/).waitFor();
+    await redeem(); await page.getByText(/Redeem failed:.*Response unavailable/).last().waitFor();
     assert.equal((await profile.get()).data().pointsBalance, 399);
-    await redeem(); await page.getByText(/Reward request submitted: Browser reward/).waitFor();
+    await redeem(); await page.getByText(/Reward request submitted: Browser reward/).last().waitFor();
     assert.equal(attempts.length, 2); assert.equal(attempts[0], attempts[1]);
     assert.equal((await profile.get()).data().pointsBalance, 399); assert.equal((await reward.get()).data().inventory, 2); assert.equal((await profile.collection('redemptionRequests').get()).size, 1);
     stage = 'event QR claim'; await page.goto('http://127.0.0.1:4173/app/scan-qr'); await semantics();

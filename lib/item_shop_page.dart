@@ -108,7 +108,8 @@ class _ItemShopPageState extends State<ItemShopPage> {
       if (!mounted) {
         return;
       }
-      _say('Redeem failed: $error');
+      _say('Redeem failed: '
+          '${error is FirebaseException ? error.message ?? error.code : error}');
     } finally {
       if (mounted) {
         setState(() {
