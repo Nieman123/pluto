@@ -198,7 +198,7 @@ async function surface(page, name) {
     const updatedPublication = (await db.collection('ticketingEvents').doc(eventId).get()).data();
     assert.equal(updatedPublication.publishedRevision, updatedPublication.revision);
     assert.equal(updatedPublication.liveDraft.subtitle, 'An updated introduction published from the save bar', 'publishing saves current edits before updating the live page');
-    await page.locator('#event-orders').click(); await page.locator('#event-dashboard > h2').waitFor();
+    await page.locator('#event-orders').click(); await page.locator('#event-performance > h2').waitFor();
     assert.equal(await page.locator('#event-ticket-settings [data-event-action=publish]').count(), 0, 'published ticket settings need no publish button');
     await page.locator('#event-tickets > details').first().locator('summary').first().click();
     await page.locator('[data-field="offers.0.unitAmount"]').fill('89'); await page.locator('[data-field="offers.0.unitAmount"]').dispatchEvent('change');
@@ -232,7 +232,7 @@ async function surface(page, name) {
       await publicPage.screenshot({ path: `tmp/ticketing-list-${mobile ? 'mobile' : 'desktop'}.png`, fullPage: true });
     }
     await page.getByRole('button', { name: 'Duplicate', exact: true }).click();
-    await page.locator('#event-editor h2').filter({ hasText: '(copy)' }).waitFor();
+    await page.locator('#workspace-title').filter({ hasText: '(copy)' }).waitFor();
     const duplicateId = await page.locator('#staff-event').inputValue();
     const copy = (await db.collection('ticketingEvents').doc(duplicateId).get()).data();
     assert.equal(copy.status, 'draft'); assert.ok(copy.draft.offers.every(o => !o.active));

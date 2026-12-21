@@ -102,13 +102,13 @@ class _ItemShopPageState extends State<ItemShopPage> {
       if (!mounted) {
         return;
       }
-      _say('${receipt['rewardName']} is yours. '
-          '${receipt['pointsCost']} points spent.');
+      _say('Reward request submitted: ${receipt['rewardName']} '
+          '(${receipt['pointsCost']} Pluto Points).');
     } catch (error) {
       if (!mounted) {
         return;
       }
-      _say('That reward could not be redeemed: $error');
+      _say('Redeem failed: $error');
     } finally {
       if (mounted) {
         setState(() {
@@ -316,7 +316,8 @@ class _ItemShopPageState extends State<ItemShopPage> {
                               const SizedBox(height: 8),
                               Text.rich(TextSpan(children: <InlineSpan>[
                                 TextSpan(
-                                  text: '${reward.pointsCost} points',
+                                  text:
+                                      '${reward.pointsCost} ${reward.pointsCost == 1 ? 'point' : 'points'}',
                                   style: const TextStyle(
                                     color: PlutoColors.orange,
                                     fontWeight: FontWeight.w600,
@@ -350,7 +351,8 @@ class _ItemShopPageState extends State<ItemShopPage> {
                                     rewardItem: reward,
                                     pointsBalance: profile.pointsBalance,
                                   ),
-                                  child: Text('$needed more points needed'),
+                                  child: Text(
+                                      '$needed more ${needed == 1 ? 'point' : 'points'} needed'),
                                 ),
                             ],
                           ),

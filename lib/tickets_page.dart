@@ -593,6 +593,8 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
                 color: _accent.withValues(alpha: .12),
                 borderRadius: BorderRadius.circular(30)),
             child: Text(_sentence(ticket['status'] as String? ?? 'valid'),
+                semanticsLabel:
+                    'Status: ${_sentence(ticket['status'] as String? ?? 'valid')}',
                 style: const TextStyle(
                     color: _accent,
                     fontSize: 12,

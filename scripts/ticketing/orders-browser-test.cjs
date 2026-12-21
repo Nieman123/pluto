@@ -124,7 +124,7 @@ async function accessible(page, screenshot) {
     await page.locator('#all-orders-view').getByRole('heading', { name: 'All Orders', exact: true }).waitFor();
     assert.equal(await page.locator('#event-workspace').isVisible(), false);
     await page.locator('#events-back').click(); await page.locator('#events-index:not([hidden])').waitFor();
-    assert.equal(await page.locator('#events-back').isVisible(), false);
+    assert.equal(await page.locator('#events-back').getAttribute('aria-current'), 'page');
     // A scoped manager may handle assigned-event orders, but not global orders/refunds.
     const email = `${manager}@example.test`, password = 'Local-orders-test-2026!';
     await getAuth().createUser({ uid: manager, email, password, emailVerified: true });

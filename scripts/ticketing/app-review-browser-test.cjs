@@ -42,6 +42,7 @@ async function semantics() { await page.locator('flt-semantics-placeholder').eva
     stage = 'sample rewards';
     await page.goto('http://127.0.0.1:4173/app/shop'); await semantics();
     await page.getByRole('button', { name: 'Redeem', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Not now', exact: true }).waitFor(); await page.getByRole('button', { name: 'Redeem', exact: true }).last().click();
     await page.getByText(/Reward request submitted: Demo Pluto sticker/).waitFor();
     assert.equal((await profile.get()).data().pointsBalance, 400);
     assert.equal((await db.collection('userProfiles').doc(uid).get()).exists, false);

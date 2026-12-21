@@ -289,7 +289,10 @@ class AdminEditorCard extends StatelessWidget {
             Row(
               children: <Widget>[
                 Expanded(
-                  child: FilledButton(onPressed: onSave, child: Text(saveLabel)),
+                  child: FilledButton(
+                    onPressed: onSave,
+                    child: Text(saveLabel),
+                  ),
                 ),
                 const SizedBox(width: 10),
                 OutlinedButton(onPressed: onClose, child: const Text('Cancel')),
@@ -304,26 +307,30 @@ class AdminEditorCard extends StatelessWidget {
 
 /// A titled run of fields inside a form.
 class AdminFieldGroup extends StatelessWidget {
-  const AdminFieldGroup({super.key, required this.title, required this.children});
+  const AdminFieldGroup({
+    super.key,
+    required this.title,
+    required this.children,
+  });
 
   final String title;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: 22),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Text(
-              title,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 12),
-            ...children,
-          ],
+    padding: const EdgeInsets.only(top: 22),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          title,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
-      );
+        const SizedBox(height: 12),
+        ...children,
+      ],
+    ),
+  );
 }
 
 enum AdminTone { good, quiet, warning }
@@ -334,13 +341,13 @@ class AdminPill extends StatelessWidget {
 
   /// "Visible" or "Hidden", used wherever an item can be switched off.
   const AdminPill.visibility({super.key, required bool visible})
-      : label = visible ? 'Visible' : 'Hidden',
-        tone = visible ? AdminTone.good : AdminTone.quiet;
+    : label = visible ? 'Visible' : 'Hidden',
+      tone = visible ? AdminTone.good : AdminTone.quiet;
 
   /// "Published" or "Draft".
   const AdminPill.published({super.key, required bool published})
-      : label = published ? 'Published' : 'Draft',
-        tone = published ? AdminTone.good : AdminTone.quiet;
+    : label = published ? 'Published' : 'Draft',
+      tone = published ? AdminTone.good : AdminTone.quiet;
 
   final String label;
   final AdminTone tone;
@@ -438,56 +445,60 @@ class AdminRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: selected ? const Color(0x1FD4B2FF) : Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-          child: Row(
-            children: <Widget>[
-              if (leading != null) ...<Widget>[
-                leading!,
-                const SizedBox(width: 14),
-              ],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: <Widget>[
-                        Text(
-                          title,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        if (pill != null) pill!,
-                      ],
-                    ),
-                    for (final String line in details)
-                      if (line.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 3),
-                          child: Text(
-                            line,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
+      child: Semantics(
+        button: onTap != null,
+        selected: selected,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+            child: Row(
+              children: <Widget>[
+                if (leading != null) ...<Widget>[
+                  leading!,
+                  const SizedBox(width: 14),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: <Widget>[
+                          Text(
+                            title,
                             style: const TextStyle(
-                              color: PlutoColors.muted,
-                              fontSize: 13,
-                              height: 1.4,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                        ),
-                  ],
+                          if (pill != null) pill!,
+                        ],
+                      ),
+                      for (final String line in details)
+                        if (line.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 3),
+                            child: Text(
+                              line,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: PlutoColors.muted,
+                                fontSize: 13,
+                                height: 1.4,
+                              ),
+                            ),
+                          ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              ...trailing,
-            ],
+                const SizedBox(width: 8),
+                ...trailing,
+              ],
+            ),
           ),
         ),
       ),
@@ -548,35 +559,30 @@ class AdminEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Card(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
-          child: Column(
-            children: <Widget>[
-              Icon(icon, size: 32, color: PlutoColors.lilac),
-              const SizedBox(height: 12),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style:
-                    const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-              ),
-              if (body != null) ...<Widget>[
-                const SizedBox(height: 6),
-                Text(
-                  body!,
-                  textAlign: TextAlign.center,
-                  style:
-                      const TextStyle(color: PlutoColors.muted, height: 1.45),
-                ),
-              ],
-              if (action != null) ...<Widget>[
-                const SizedBox(height: 18),
-                action!,
-              ],
-            ],
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
+      child: Column(
+        children: <Widget>[
+          Icon(icon, size: 32, color: PlutoColors.lilac),
+          const SizedBox(height: 12),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
           ),
-        ),
-      );
+          if (body != null) ...<Widget>[
+            const SizedBox(height: 6),
+            Text(
+              body!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: PlutoColors.muted, height: 1.45),
+            ),
+          ],
+          if (action != null) ...<Widget>[const SizedBox(height: 18), action!],
+        ],
+      ),
+    ),
+  );
 }
 
 class AdminLoading extends StatelessWidget {
@@ -584,9 +590,9 @@ class AdminLoading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => const SizedBox(
-        height: 160,
-        child: Center(child: CircularProgressIndicator()),
-      );
+    height: 160,
+    child: Center(child: CircularProgressIndicator()),
+  );
 }
 
 /// Asks before anything is removed. Returns true only on an explicit yes.

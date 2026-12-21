@@ -51,31 +51,29 @@ class _EditProfilePageState extends State<EditProfilePage> {
                   'Could not load your profile. Please return and try again.'));
         if (!snapshot.hasData)
           return const Center(child: CircularProgressIndicator());
-        return ColoredBox(
-            color: PlutoColors.background,
-            child: ProfileEditForm(
-                profile: snapshot.data!,
-                onBack: () {
-                  if (context.canPop())
-                    context.pop();
-                  else
-                    context.go('/profile');
-                },
-                onSave: (values) async {
-                  await _repository.updateProfile(
-                      uid: user.uid,
-                      displayName: values['displayName']!,
-                      homeCity: values['homeCity']!,
-                      favoriteGenre: values['favoriteGenre']!,
-                      bio: values['bio']!,
-                      profileImageDataUrl: values['profileImageDataUrl']!);
-                  if (context.mounted) {
-                    if (context.canPop())
-                      context.pop();
-                    else
-                      context.go('/profile');
-                  }
-                }));
+        return ProfileEditForm(
+            profile: snapshot.data!,
+            onBack: () {
+              if (context.canPop())
+                context.pop();
+              else
+                context.go('/profile');
+            },
+            onSave: (values) async {
+              await _repository.updateProfile(
+                  uid: user.uid,
+                  displayName: values['displayName']!,
+                  homeCity: values['homeCity']!,
+                  favoriteGenre: values['favoriteGenre']!,
+                  bio: values['bio']!,
+                  profileImageDataUrl: values['profileImageDataUrl']!);
+              if (context.mounted) {
+                if (context.canPop())
+                  context.pop();
+                else
+                  context.go('/profile');
+              }
+            });
       });
 }
 
@@ -226,6 +224,8 @@ class _ProfileEditFormState extends State<ProfileEditForm> {
                                   alignment: Alignment.centerLeft,
                                   child: TextButton.icon(
                                       onPressed: _saving ? null : widget.onBack,
+                                      style: TextButton.styleFrom(
+                                          padding: const EdgeInsets.only(right: 12)),
                                       icon: const Icon(Icons.arrow_back),
                                       label: const Text('My Profile'))),
                               const Text('Edit profile',
