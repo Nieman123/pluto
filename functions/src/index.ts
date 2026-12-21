@@ -299,6 +299,8 @@ app.get('/__deployment', (_request, response) => {
 });
 
 async function renderRentals(response: Response, inquiry?: InquiryResult) {
+  // The quote form checks Origin, which "no-referrer" would turn into "null".
+  response.set('Referrer-Policy', 'same-origin');
   let rentals: PublicRental[] = [];
   let rentalsUnavailable = false;
   try {

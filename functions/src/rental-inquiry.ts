@@ -55,6 +55,14 @@ async function limit(db: Firestore, lane: string, max: number) {
   });
 }
 
+// Browsers send "Origin: null" on a form post when the page's referrer policy
+// hides it, so also trust the browser's own same-origin marker.
+function fromThisSite(request: Request) {
+  const site = request.get('sec-fetch-site');
+  if (site) return site === 'same-origin';
+  return allowedSiteOrigins().has(request.get('origin') || '');
+}
+
 async function send(id: string, inquiry: RentalInquiry) {
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
@@ -71,7 +79,7 @@ export const inquiryBody: RequestHandler = express.urlencoded({ extended: false,
 export async function submitInquiry(request: Request, db: Firestore, deliver = send): Promise<InquiryResult> {
   const values = readInquiry(request.body);
   try {
-    if (!allowedSiteOrigins().has(request.get('origin') || '') || request.get('sec-fetch-site') === 'cross-site') throw new InquiryError(403, 'Open the rentals page on Pluto Events to send a request.');
+    if (!fromThisSite(request)) throw new InquiryError(403, `Something went wrong and your request wasn't sent. Please try again, or email ${rentalContactEmail}.`);
     // Hidden field that only bots fill in. Look successful so they move on.
     if (line(request.body?.website, 200)) return { status: 200, sent: true, error: '', values: {} };
     checkInquiry(values);
