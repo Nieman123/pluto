@@ -30,12 +30,10 @@ class AppleSignInButton extends StatelessWidget {
           style: OutlinedButton.styleFrom(
               backgroundColor: Colors.black,
               foregroundColor: Colors.white,
-              side: const BorderSide(color: Colors.white),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10))),
+              side: const BorderSide(color: Color(0x66FFFFFF))),
           icon: const Icon(Icons.apple, size: 25),
           label:
-              const Text('Sign in with Apple', style: TextStyle(fontSize: 16)),
+              const Text('Sign in with Apple'),
         ),
       );
 }

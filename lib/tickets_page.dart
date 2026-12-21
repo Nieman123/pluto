@@ -51,9 +51,14 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
   Map<String, dynamic> _digitalWallets = <String, dynamic>{};
   String _money(dynamic cents) => NumberFormat.simpleCurrency(name: 'USD')
       .format((cents as num? ?? 0) / 100);
+  /// "partially-refunded" reads as "Partially refunded".
+  static String _sentence(String status) => status.isEmpty
+      ? ''
+      : status[0].toUpperCase() + status.substring(1).replaceAll('-', ' ');
+
   String _orderLabel(Map<dynamic, dynamic> order) {
     if (order['method'] != 'rsvp') {
-      return '${order['status']} · ${_money(order['total'])}';
+      return '${_sentence(order['status'] as String? ?? '')} · ${_money(order['total'])}';
     }
     return 'RSVP · ${switch (order['rsvpStatus']) {
       'pending' => 'Awaiting approval',
@@ -442,7 +447,7 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
         padding: const EdgeInsets.only(bottom: 10),
         child: Text(text,
             style: const TextStyle(
-                fontSize: 21, height: 1.25, fontWeight: FontWeight.w800)),
+                fontSize: 21, height: 1.25, fontWeight: FontWeight.w700)),
       );
   Widget _body(String text) => Text(text,
       style: const TextStyle(color: _muted, height: 1.6, fontSize: 14));
@@ -551,12 +556,11 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
         const Row(children: [
           Icon(Icons.sailing_outlined, size: 16, color: PlutoColors.orange),
           SizedBox(width: 8),
-          Text('YOUR PASSAGE',
+          Text('Your passage',
               style: TextStyle(
                   color: PlutoColors.orange,
-                  fontFamily: 'SourceCodePro',
-                  fontSize: 10,
-                  letterSpacing: 1.5)),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600)),
         ]),
         const SizedBox(height: 16),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
@@ -571,7 +575,7 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
                 Text(
                     ticket['eventTitle'] as String? ??
                         _data?['eventTitle'] as String? ??
-                        'PLUTO EVENTS',
+                        'Pluto event',
                     style: const TextStyle(
                         color: _accent,
                         fontSize: 12,
@@ -588,7 +592,9 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
             decoration: BoxDecoration(
                 color: _accent.withValues(alpha: .12),
                 borderRadius: BorderRadius.circular(30)),
-            child: Text('Status: ${ticket['status'] ?? 'valid'}',
+            child: Text(_sentence(ticket['status'] as String? ?? 'valid'),
+                semanticsLabel:
+                    'Status: ${_sentence(ticket['status'] as String? ?? 'valid')}',
                 style: const TextStyle(
                     color: _accent,
                     fontSize: 12,
@@ -695,7 +701,8 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
         _title(data['eventTitle'] as String? ?? 'Your order'),
         _body(data['method'] == 'rsvp'
             ? _orderLabel(data)
-            : '${data['status']} · Total ${_money(data['total'])} · Refunds ${_money(data['refundedAmount'])}'),
+            : '${_sentence(data['status'] as String? ?? '')} · Total ${_money(data['total'])}'
+                '${(data['refundedAmount'] as num? ?? 0) > 0 ? ' · Refunded ${_money(data['refundedAmount'])}' : ''}'),
         if (data['rsvpStatus'] == 'pending')
           _body(
               'Your RSVP is awaiting organizer approval. This request does not grant admission. Your QR and private venue details will appear here after approval. Refresh to check your status.'),
@@ -885,7 +892,7 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
         Expanded(
             child: Text(showOrders ? 'Orders' : 'My tickets',
                 style: const TextStyle(
-                    fontSize: 34, fontWeight: FontWeight.w900, height: 1.15))),
+                    fontSize: 28, fontWeight: FontWeight.w700, height: 1.15))),
         IconButton(
             onPressed: _busy ? null : _refresh,
             tooltip: 'Refresh tickets',
@@ -1017,9 +1024,9 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
                 label: const Text('Link purchases with my verified email'))),
       const Padding(
           padding: EdgeInsets.symmetric(vertical: 12),
-          child: Text('PLUTO · MUSIC BRINGS US TOGETHER',
+          child: Text('Music brings us together.',
               style:
-                  TextStyle(color: _muted, fontSize: 11, letterSpacing: 1.3))),
+                  TextStyle(color: _muted, fontSize: 13))),
     ];
     return Theme(
         data: _walletTheme,

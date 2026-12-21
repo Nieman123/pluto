@@ -23,3 +23,13 @@ export function activeAppEventCards(published: Record<string, any>[], legacy: Re
   }));
   return [...current, ...old];
 }
+
+/** The date and time lines on an event page. A night that ends the next morning still reads as one date. */
+export function eventWhen(startAt: string, endAt: string, timezone: string) {
+  const start = new Date(startAt), end = new Date(endAt);
+  const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { timeZone: timezone, ...options });
+  const time = format({ hour: 'numeric', minute: '2-digit' });
+  if (end.getTime() - start.getTime() < 86400000) return { day: format({ dateStyle: 'full' }).format(start), time: `${time.format(start)} to ${time.format(end)}` };
+  const day = format({ weekday: 'short', month: 'short', day: 'numeric' });
+  return { day: `${day.format(start)} to ${day.format(end)}, ${format({ year: 'numeric' }).format(end)}`, time: `Starts ${time.format(start)}, ends ${time.format(end)}` };
+}

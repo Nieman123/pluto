@@ -137,7 +137,7 @@ class _FestivalPicker extends StatelessWidget {
     return ListView(
       padding: EdgeInsets.fromLTRB(16, 20, 16, plutoScrollBottomInset(context)),
       children: <Widget>[
-        const _Eyebrow(text: 'YOUR FESTIVALS', color: PlutoColors.lilac),
+        const _Eyebrow(text: 'Your festivals', color: PlutoColors.lilac),
         const SizedBox(height: 6),
         const Text(
           'Pick a festival',
@@ -856,7 +856,7 @@ class _FestivalHubState extends State<_FestivalHub> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
                     const _Eyebrow(
-                      text: 'LATEST UPDATE',
+                      text: 'Latest update',
                       color: PlutoColors.lilac,
                     ),
                     const SizedBox(height: 8),
@@ -986,7 +986,7 @@ class _FestivalHubState extends State<_FestivalHub> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   if (playing.onNow.isNotEmpty) ...<Widget>[
-                    _Eyebrow(text: 'ON NOW', color: _accent),
+                    _Eyebrow(text: 'On now', color: _accent),
                     const SizedBox(height: 8),
                     for (final FestivalSet set in playing.onNow)
                       _SetRow(
@@ -999,7 +999,7 @@ class _FestivalHubState extends State<_FestivalHub> {
                   ],
                   if (playing.upNext.isNotEmpty) ...<Widget>[
                     if (playing.onNow.isNotEmpty) const SizedBox(height: 12),
-                    const _Eyebrow(text: 'UP NEXT', color: PlutoColors.lilac),
+                    const _Eyebrow(text: 'Up next', color: PlutoColors.lilac),
                     const SizedBox(height: 8),
                     for (final FestivalSet set in playing.upNext)
                       _SetRow(
@@ -1124,7 +1124,7 @@ class _FestivalHubState extends State<_FestivalHub> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
                             const _Eyebrow(
-                              text: 'PLAYING',
+                              text: 'Playing',
                               color: PlutoColors.lilac,
                             ),
                             const SizedBox(height: 6),
@@ -2201,7 +2201,7 @@ class _InfoViewState extends State<_InfoView> {
                 Icon(category.icon, size: 18, color: widget.accent),
                 const SizedBox(width: 8),
                 _Eyebrow(
-                  text: category.label.toUpperCase(),
+                  text: category.label,
                   color: PlutoColors.lilac,
                 ),
               ],
@@ -2869,9 +2869,8 @@ class _Eyebrow extends StatelessWidget {
     text,
     style: TextStyle(
       color: color,
-      fontSize: 11,
-      fontWeight: FontWeight.w800,
-      letterSpacing: 1,
+      fontSize: 14,
+      fontWeight: FontWeight.w600,
     ),
   );
 }

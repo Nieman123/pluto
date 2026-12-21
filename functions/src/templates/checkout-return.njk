@@ -2,7 +2,7 @@
 {% block content %}
 <link rel="stylesheet" href="/assets/ticketing.css?v={{ assetVersion }}">
 <section class="checkout-return" aria-labelledby="checkout-return-title">
-  <p class="eyebrow">PLUTO EVENTS</p>
+  <p class="eyebrow">Pluto Events</p>
   <h1 id="checkout-return-title">Back to Pluto.</h1>
   <p>Open the app to see your tickets and order status. Payments may take a moment to finish; RSVPs that need approval will show their status there.</p>
   <a id="native-checkout-return" class="button button-primary" href="{{ nativeUrl }}">Open my tickets in Pluto</a>
@@ -11,7 +11,7 @@
   <div class="checkout-install">
     <h2>Get the Pluto app</h2>
     {% include "app-store-buttons.njk" %}
-    <a class="text-link" href="/download">Explore the app <span aria-hidden="true">→</span></a>
+    <a class="text-link" href="/download">Explore the app</a>
   </div>
 </section>
 <script src="/assets/ticketing.js?v={{ assetVersion }}" defer></script>

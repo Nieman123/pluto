@@ -164,12 +164,10 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
         provider = deletionProvider(user.providerData.map((p) => p.providerId));
       } catch (_) {/* Explain unsupported authentication below. */}
     }
-    return ColoredBox(
-        color: PlutoColors.background,
-        child: ListView(
-            padding: EdgeInsets.fromLTRB(
-                20, 20, 20, plutoScrollBottomInset(context, 20)),
-            children: [
+    return ListView(
+        padding: EdgeInsets.fromLTRB(
+            20, 20, 20, plutoScrollBottomInset(context, 20)),
+        children: [
           Align(
               child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 680),
@@ -187,6 +185,8 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
                                       onPressed: _busy
                                           ? null
                                           : () => context.go('/profile'),
+                                      style: TextButton.styleFrom(
+                                          padding: const EdgeInsets.only(right: 12)),
                                       icon: const Icon(Icons.arrow_back),
                                       label: const Text('My Profile'))),
                               const Text('Delete account',
@@ -276,6 +276,6 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
                                             color: Colors.orangeAccent))),
                             ])),
                   ))),
-        ]));
+        ]);
   }
 }

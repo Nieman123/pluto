@@ -12,6 +12,10 @@ abstract final class PlutoColors {
   static const lilac = Color(0xFFD4B2FF);
   static const orange = Color(0xFFFFB45C);
   static const mint = Color(0xFFB4F4CE);
+  static const danger = Color(0xFFFFB4AB);
+
+  /// Text and icons on a lilac, orange or mint fill.
+  static const onAccent = Color(0xFF251432);
 }
 
 /// One short entrance, never a looping effect. Rebuilds retain the animation's
@@ -163,6 +167,79 @@ class _PlutoPressableState extends State<PlutoPressable> {
               widget.onTap();
             },
             child: widget.child,
+          ),
+        ),
+      );
+}
+
+/// Equal columns of figures with hairlines between them, so three numbers never
+/// wrap into an uneven second row.
+class PlutoStats extends StatelessWidget {
+  const PlutoStats({super.key, required this.stats});
+
+  /// Label and value, in reading order.
+  final List<(String, String)> stats;
+
+  @override
+  Widget build(BuildContext context) => IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (int i = 0; i < stats.length; i++) ...[
+              if (i > 0)
+                VerticalDivider(
+                  width: 25,
+                  thickness: 1,
+                  color: PlutoColors.lilac.withValues(alpha: .2),
+                ),
+              Expanded(
+                child: MergeSemantics(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(stats[i].$2,
+                            style: const TextStyle(
+                                fontSize: 22,
+                                height: 1.2,
+                                fontWeight: FontWeight.w700)),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(stats[i].$1,
+                          style: const TextStyle(
+                              color: PlutoColors.muted,
+                              fontSize: 12.5,
+                              height: 1.3)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+}
+
+/// Pluto's mark on plum, for events and rewards without artwork yet.
+class PlutoArtPlaceholder extends StatelessWidget {
+  const PlutoArtPlaceholder({super.key, this.width, this.height});
+
+  final double? width;
+  final double? height;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: width,
+        height: height,
+        color: const Color(0xFF2B2038),
+        alignment: Alignment.center,
+        child: FractionallySizedBox(
+          widthFactor: .62,
+          child: Opacity(
+            opacity: .75,
+            child: Image.asset('assets/experience/pluto-logo-small.webp',
+                fit: BoxFit.contain, excludeFromSemantics: true),
           ),
         ),
       );

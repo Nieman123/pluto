@@ -343,10 +343,9 @@ class _FestivalMapViewState extends State<FestivalMapView> {
             Padding(
               padding: const EdgeInsets.only(top: 6, bottom: 4),
               child: Text(
-                type.label.toUpperCase(),
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                type.label,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
                   color: PlutoColors.muted,
-                  letterSpacing: 1.1,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -1254,10 +1253,9 @@ class _PinDetails extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
-                  pin.type.label.toUpperCase(),
-                  style: text.labelSmall?.copyWith(
+                  pin.type.label,
+                  style: text.labelMedium?.copyWith(
                     color: pin.type.color,
-                    letterSpacing: 1.1,
                     fontWeight: FontWeight.w800,
                   ),
                 ),

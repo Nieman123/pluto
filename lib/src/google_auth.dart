@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'sign_out_hooks.dart';
 import 'ticket_access_store.dart';
@@ -79,4 +80,29 @@ Future<void> signOutOfPluto() async {
       await GoogleSignIn.instance.signOut();
     } catch (_) {/* Already signed out of Pluto. */}
   }
+}
+
+/// White button with Google's mark, bundled so it also shows offline.
+class GoogleSignInButton extends StatelessWidget {
+  const GoogleSignInButton(
+      {super.key, required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: double.infinity,
+        height: 50,
+        child: OutlinedButton.icon(
+          onPressed: onPressed,
+          style: OutlinedButton.styleFrom(
+              backgroundColor: Colors.white,
+              foregroundColor: const Color(0xFF202124),
+              side: BorderSide.none),
+          icon: Image.asset('assets/experience/google-g.png',
+              width: 20, height: 20, excludeFromSemantics: true),
+          label: Text(label),
+        ),
+      );
 }

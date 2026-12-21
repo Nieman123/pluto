@@ -127,7 +127,7 @@ export function validateDraft(raw: any): EventDraft {
   unique(promos.map(p => p.code), 'promo codes');
   const sections = list(raw.sections || [], 'sections', 30).map(s => ({ id: id(s.id), type: text(s.type || 'custom', 'section type', 40), title: text(s.title, 'section title', 200, true), bodyHtml: html(s.bodyHtml || ''), visible: s.visible !== false }));
   unique(sections.map(s => s.id), 'sections');
-  const accent = text(raw.theme?.accent || '#c4a2ff', 'accent color', 7);
+  const accent = text(raw.theme?.accent || '#ffae45', 'accent color', 7);
   if (!/^#[a-fA-F0-9]{6}$/.test(accent)) fail('Use a six-digit hex accent color.');
   const taxMode = raw.tax?.mode || 'sandbox';
   if (!['sandbox', 'manual', 'automatic'].includes(taxMode)) fail('Invalid tax mode.');

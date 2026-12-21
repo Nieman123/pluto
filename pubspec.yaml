@@ -58,6 +58,11 @@ flutter:
     - family: Montserrat
       fonts:
         - asset: assets/fonts/Montserrat-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Montserrat-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Montserrat-Bold.ttf
+          weight: 700
 
   assets:
     - assets/home/constant/email.png
@@ -66,6 +71,7 @@ flutter:
     - assets/home/constant/link.png
     - assets/home/constant/tiktok.png
     - assets/experience/pluto-logo-small.webp
+    - assets/experience/google-g.png
     - assets/events/Mana-Fest-2026-Flyer-half.webp
     - site/content/manafest.json
     - assets/rentals/initial-inventory.json

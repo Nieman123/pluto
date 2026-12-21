@@ -71,7 +71,7 @@ class SignedInHomePage extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('SAMPLE EVENT • NO REAL ADMISSION',
+                      const Text('Sample event, not valid for admission',
                           style: TextStyle(
                               color: PlutoColors.lilac, fontSize: 12)),
                       const SizedBox(height: 12),
@@ -164,7 +164,7 @@ class SignedInHomePage extends StatelessWidget {
                 style: TextStyle(
                   color: _DashboardColors.ink,
                   fontSize: isCompact ? 25 : 30,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                   height: 1.12,
                 ),
               ),
@@ -300,16 +300,7 @@ class SignedInHomePage extends StatelessWidget {
       );
     }
 
-    return Container(
-      width: size,
-      height: size,
-      color: _DashboardColors.ink.withValues(alpha: 0.06),
-      alignment: Alignment.center,
-      child: const Icon(
-        Icons.image_not_supported_outlined,
-        color: _DashboardColors.muted,
-      ),
-    );
+    return PlutoArtPlaceholder(width: size, height: size);
   }
 
   Widget _buildEventRow(BuildContext context, {required CurrentEvent event}) {
@@ -338,20 +329,21 @@ class SignedInHomePage extends StatelessWidget {
                         child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                          Text(
-                              event.isDoor
-                                  ? 'PAY AT THE DOOR'
-                                  : event.isFree
-                                      ? 'FREE GATHERING'
-                                      : event.isRsvp
-                                          ? 'RSVP'
-                                          : 'PLUTO EVENTS',
-                              style: const TextStyle(
-                                  color: PlutoColors.orange,
-                                  fontFamily: 'SourceCodePro',
-                                  fontSize: 10,
-                                  letterSpacing: 1)),
-                          const SizedBox(height: 7),
+                          if (event.isDoor ||
+                              event.isFree ||
+                              event.isRsvp) ...[
+                            Text(
+                                event.isDoor
+                                    ? 'Pay at the door'
+                                    : event.isFree
+                                        ? 'Free gathering'
+                                        : 'RSVP',
+                                style: const TextStyle(
+                                    color: PlutoColors.orange,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 5),
+                          ],
                           Text(
                               event.title.isEmpty
                                   ? 'Upcoming Event'
@@ -359,7 +351,7 @@ class SignedInHomePage extends StatelessWidget {
                               style: TextStyle(
                                   color: PlutoColors.ink,
                                   fontSize: compact ? 18 : 22,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                   height: 1.2)),
                           if (event.details.trim().isNotEmpty) ...[
                             const SizedBox(height: 7),
@@ -380,10 +372,9 @@ class SignedInHomePage extends StatelessWidget {
                           const SizedBox(height: 10),
                           Wrap(spacing: 8, runSpacing: 8, children: [
                             if (event.ticketUrl.trim().isNotEmpty)
-                              ElevatedButton.icon(
+                              ElevatedButton(
                                 onPressed: () => _openEvent(context, event),
-                                icon: const Icon(Icons.north_east, size: 16),
-                                label: Text(event.actionLabel),
+                                child: Text(event.actionLabel),
                               ),
                             if (FestivalSession.instance.value
                                     .forEvent(event.id)
@@ -412,21 +403,11 @@ class SignedInHomePage extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         const Text(
-          'ON THE CALENDAR',
-          style: TextStyle(
-            color: _DashboardColors.cyan,
-            fontSize: 11,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 1,
-          ),
-        ),
-        const SizedBox(height: 5),
-        const Text(
           'More from Pluto',
           style: TextStyle(
             color: _DashboardColors.ink,
             fontSize: 25,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
           ),
         ),
         const SizedBox(height: 6),
@@ -653,12 +634,11 @@ class _FestivalCountdownPanelState extends State<_FestivalCountdownPanel> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           const Text(
-            'FESTIVAL WEEKEND STARTS IN',
+            'Festival weekend starts in',
             style: TextStyle(
               color: _DashboardColors.muted,
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: 9),
@@ -693,12 +673,11 @@ class _FestivalCountdownPanelState extends State<_FestivalCountdownPanel> {
               ),
               const SizedBox(width: 7),
               Text(
-                widget.entry.access.isHolder ? "YOU'RE GOING" : 'NEXT UP',
+                widget.entry.access.isHolder ? 'You’re going' : 'Next up',
                 style: TextStyle(
                   color: _festival.accentColor,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],
@@ -709,7 +688,7 @@ class _FestivalCountdownPanelState extends State<_FestivalCountdownPanel> {
             style: const TextStyle(
               color: _DashboardColors.ink,
               fontSize: 29,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
               height: 1.1,
             ),
           ),
@@ -728,10 +707,9 @@ class _FestivalCountdownPanelState extends State<_FestivalCountdownPanel> {
           const SizedBox(height: 18),
           _buildCountdown(),
           const SizedBox(height: 18),
-          ElevatedButton.icon(
+          ElevatedButton(
             onPressed: widget.onOpenHub,
-            icon: const Icon(Icons.arrow_forward, size: 18),
-            label: Text(widget.entry.access.isHolder
+            child: Text(widget.entry.access.isHolder
                 ? 'Open festival hub'
                 : 'Preview the festival'),
           ),
@@ -775,7 +753,7 @@ class _FestivalCountdownPanelState extends State<_FestivalCountdownPanel> {
     return Container(
       decoration: BoxDecoration(
         color: _DashboardColors.surfaceStrong,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(26),
         border: Border.all(
           color: _festival.accentColor.withValues(alpha: 0.25),
         ),
@@ -831,7 +809,7 @@ class _CountdownUnit extends StatelessWidget {
           style: const TextStyle(
             color: _DashboardColors.ink,
             fontSize: 28,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w700,
           ),
         ),
         const SizedBox(height: 1),
@@ -891,7 +869,7 @@ class _CountdownMessage extends StatelessWidget {
                 style: const TextStyle(
                   color: _DashboardColors.ink,
                   fontSize: 17,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 3),
@@ -995,7 +973,7 @@ class _DashboardPointsPanel extends StatelessWidget {
                   style: TextStyle(
                     color: _DashboardColors.ink,
                     fontSize: 20,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
@@ -1014,7 +992,7 @@ class _DashboardPointsPanel extends StatelessWidget {
                   style: const TextStyle(
                     color: _DashboardColors.green,
                     fontSize: 11,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
@@ -1034,13 +1012,15 @@ class _DashboardPointsPanel extends StatelessWidget {
                   style: const TextStyle(
                       color: _DashboardColors.ink,
                       fontSize: 38,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
                       letterSpacing: -1.5)),
             ),
           ),
           const SizedBox(height: 4),
           Text(
-            '${profile.lifetimePoints} lifetime points earned',
+            '${profile.lifetimePoints} earned so far, '
+            '${profile.eventsAttended} '
+            '${profile.eventsAttended == 1 ? 'event' : 'events'} attended',
             style: const TextStyle(
               color: _DashboardColors.muted,
               fontSize: 13,
@@ -1065,37 +1045,11 @@ class _DashboardPointsPanel extends StatelessWidget {
           Text(
             isTopTier
                 ? 'Top tier unlocked.'
-                : '${profile.pointsToNextTier} lifetime points to $_nextTierName.',
+                : '${profile.pointsToNextTier} more points to reach $_nextTierName.',
             style: const TextStyle(
               color: _DashboardColors.muted,
               fontSize: 12,
             ),
-          ),
-          const SizedBox(height: 17),
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: _DashboardInlineStat(
-                  icon: Icons.local_activity_outlined,
-                  value: '${profile.eventsAttended}',
-                  label: 'Events attended',
-                  color: _DashboardColors.orange,
-                ),
-              ),
-              Container(
-                width: 1,
-                height: 38,
-                color: _DashboardColors.ink.withValues(alpha: 0.12),
-              ),
-              Expanded(
-                child: _DashboardInlineStat(
-                  icon: Icons.workspace_premium_outlined,
-                  value: profile.tierName,
-                  label: 'Current tier',
-                  color: _DashboardColors.green,
-                ),
-              ),
-            ],
           ),
           const SizedBox(height: 16),
           SizedBox(
@@ -1108,57 +1062,6 @@ class _DashboardPointsPanel extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _DashboardInlineStat extends StatelessWidget {
-  const _DashboardInlineStat({
-    required this.icon,
-    required this.value,
-    required this.label,
-    required this.color,
-  });
-
-  final IconData icon;
-  final String value;
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: <Widget>[
-        Icon(icon, color: color, size: 20),
-        const SizedBox(width: 8),
-        Flexible(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: _DashboardColors.ink,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: _DashboardColors.muted,
-                  fontSize: 10,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 }
@@ -1178,7 +1081,7 @@ class _DashboardPrepBand extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: _DashboardColors.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(26),
         border: Border.all(
           color: _DashboardColors.cyan.withValues(alpha: 0.16),
         ),
@@ -1187,21 +1090,11 @@ class _DashboardPrepBand extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           const Text(
-            'GET FESTIVAL READY',
-            style: TextStyle(
-              color: _DashboardColors.cyan,
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1,
-            ),
-          ),
-          const SizedBox(height: 5),
-          const Text(
             'A little prep goes a long way',
             style: TextStyle(
               color: _DashboardColors.ink,
               fontSize: 22,
-              fontWeight: FontWeight.w800,
+              fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 15),
@@ -1213,7 +1106,7 @@ class _DashboardPrepBand extends StatelessWidget {
                 title: 'Read the field guide',
                 body:
                     'Directions, camping essentials, and community principles.',
-                actionLabel: 'Open Guide',
+                actionLabel: 'Open guide',
                 onPressed: onOpenGuide,
               );
               final Widget scan = _DashboardPrepAction(
@@ -1222,7 +1115,7 @@ class _DashboardPrepBand extends StatelessWidget {
                 title: 'Check in and earn',
                 body:
                     'Scan festival QR codes at the venue to collect Pluto Points.',
-                actionLabel: 'Scan QR',
+                actionLabel: 'Scan a code',
                 onPressed: onScanQr,
               );
 
@@ -1301,7 +1194,7 @@ class _DashboardPrepAction extends StatelessWidget {
                 style: const TextStyle(
                   color: _DashboardColors.ink,
                   fontSize: 17,
-                  fontWeight: FontWeight.w800,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 5),
@@ -1314,10 +1207,12 @@ class _DashboardPrepAction extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 4),
-              TextButton.icon(
+              TextButton(
                 onPressed: onPressed,
-                icon: const Icon(Icons.arrow_forward, size: 16),
-                label: Text(actionLabel),
+                style: TextButton.styleFrom(
+                    padding: const EdgeInsets.only(right: 12),
+                    minimumSize: const Size(48, 44)),
+                child: Text(actionLabel),
               ),
             ],
           ),
@@ -1347,7 +1242,7 @@ class _DashboardStatusPanel extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: _DashboardColors.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(26),
         border: Border.all(
           color: _DashboardColors.rose.withValues(alpha: 0.2),
         ),
@@ -1382,7 +1277,7 @@ class _DashboardPanelSkeleton extends StatelessWidget {
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
         color: _DashboardColors.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(26),
         border: Border.all(color: const Color(0x1FD9A7FF)),
       ),
       child: const Column(
@@ -1413,7 +1308,7 @@ class _DashboardEventSkeleton extends StatelessWidget {
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
         color: _DashboardColors.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(26),
         border: Border.all(color: const Color(0x1FD9A7FF)),
       ),
       child: const Row(
@@ -1476,7 +1371,7 @@ class _DashboardEmptyState extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: _DashboardColors.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(26),
         border: Border.all(
           color: _DashboardColors.cyan.withValues(alpha: 0.16),
         ),
@@ -1495,7 +1390,7 @@ class _DashboardEmptyState extends StatelessWidget {
                   style: const TextStyle(
                     color: _DashboardColors.ink,
                     fontSize: 17,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 5),

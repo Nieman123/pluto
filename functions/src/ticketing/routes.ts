@@ -20,7 +20,7 @@ import { Webhook } from 'svix';
 import { resendWebhookKey } from './config';
 import { recordDelivery } from './delivery';
 import { calendarLinks, eventCalendar } from './calendar';
-import { discoveryEvents, activeAppEventCards } from './event-discovery';
+import { discoveryEvents, activeAppEventCards, eventWhen } from './event-discovery';
 import { AccountDeletion } from '../account-deletion';
 import { NativeCheckout } from './native-checkout';
 import { appCheckGuard } from './app-check';
@@ -112,8 +112,8 @@ export function ticketingRouter(context: (path: string) => Record<string, unknow
   router.get(['/events', '/past-events'], async (req, res) => {
     const past = req.path === '/past-events', path = past ? '/past-events' : '/events';
     const events = discoveryEvents((await service.db.collection('publishedEvents').get()).docs.map(d => d.data()), past).map(e => ({ ...e,
-      dateLabel: new Intl.DateTimeFormat('en-US', { timeZone: e.timezone, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(e.startAt)),
-      saleLabel: e.status === 'cancelled' ? 'Cancelled' : past ? 'Past event' : e.registrationMode === 'door' ? `${doorPriceLabel(e.doorPrice)} at the door` : e.registrationMode === 'free' ? 'Free entry · Just show up' : e.registrationMode === 'rsvp-approval' ? 'Request RSVP' : e.registrationMode === 'rsvp' ? 'RSVP now' : 'Explore & get tickets' }));
+      dateLabel: new Intl.DateTimeFormat('en-US', { timeZone: e.timezone, weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(e.startAt)),
+      saleLabel: e.status === 'cancelled' ? 'Cancelled' : past ? 'Past event' : e.registrationMode === 'door' ? `${doorPriceLabel(e.doorPrice)} at the door` : e.registrationMode === 'free' ? 'Free entry · Just show up' : e.registrationMode === 'rsvp-approval' ? 'Request RSVP' : e.registrationMode === 'rsvp' ? 'RSVP now' : '' }));
     res.set('Cache-Control', publicEventCache).render('native-events', { ...context(path), meta: { title: `${past ? 'Past' : 'Upcoming'} events | Pluto Events`, description: 'Dance music, community and late nights with Pluto Events.', canonical: `${baseUrl()}${path}` }, events, past });
   });
   router.get('/sitemap.xml', async (_req, res) => {
@@ -136,7 +136,6 @@ export function ticketingRouter(context: (path: string) => Record<string, unknow
       return { ...o, remaining, availability, available: availability === 'Available', waitlistAllowed: !!event.waitlistEnabled && event.status === 'published' && availability === 'Sold out' && o.kind === 'admission' && !o.requiresOfferIds.length, quantityLimit: Math.min(o.maxPerOrder, remaining), priceLabel: (o.unitAmount / 100).toFixed(2) };
     });
     mapped.hasPaidOffers = mapped.offers.some((o: any) => o.unitAmount > 0);
-    const dateLabel = new Intl.DateTimeFormat('en-US', { timeZone: event.timezone, dateStyle: 'full', timeStyle: 'short' });
     const state = event.status === 'cancelled' ? 'Cancelled' : event.status === 'archived' || Date.parse(event.endAt) <= now ? 'Past event' : door ? 'Pay at the door' : free ? 'Free entry' : mapped.offers.some((o: any) => o.available) ? rsvp ? 'RSVPs open' : 'Tickets available' : mapped.offers.some((o: any) => o.availability === 'Coming soon') ? 'Coming soon' : mapped.offers.some((o: any) => o.availability === 'Sold out') ? 'Sold out' : rsvp ? 'RSVPs closed' : 'Sales closed';
     const rgb = event.theme.accent.slice(1).match(/../g).map((c: string) => parseInt(c, 16) / 255).map((c: number) => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
     const luminance = .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2];
@@ -147,7 +146,7 @@ export function ticketingRouter(context: (path: string) => Record<string, unknow
       image: event.hero ? `${baseUrl()}/events/${event.slug}/media/${event.hero.assetId}` : undefined,
       offers: walkIn ? undefined : mapped.offers.map((o: any) => ({ '@type': 'Offer', name: o.name, price: (o.unitAmount / 100).toFixed(2), priceCurrency: 'USD', url: `${baseUrl()}/events/${event.slug}#tickets`, availability: o.available ? 'https://schema.org/InStock' : o.availability === 'Coming soon' ? 'https://schema.org/PreSale' : 'https://schema.org/SoldOut' })) });
     const view = { ...context(`/events/${event.slug}`), googleAnalyticsId: '', meta: { title: `${event.title} | Pluto Events`, description: event.subtitle, canonical: `${baseUrl()}/events/${event.slug}`, image: event.hero ? `${baseUrl()}/events/${event.slug}/media/${event.hero.assetId}` : `${baseUrl()}/assets/images/pluto-preview.jpg` },
-      event: mapped, accentText, state, preview, sandbox: !isLive(), dateLabel: `${dateLabel.format(new Date(event.startAt))} – ${dateLabel.format(new Date(event.endAt))}`, jsonLd, checkoutJson: serializeJson({ eventId: event.id, nativeAppScheme: checkoutAppScheme(deploymentConfig().environment), registrationMode: event.registrationMode || 'tickets', paymentPlan: event.paymentPlan?.enabled ? event.paymentPlan : null, offers: mapped.offers, preview, status: event.status, endAt: event.endAt }) };
+      event: mapped, accentText, state, preview, sandbox: !isLive(), when: eventWhen(event.startAt, event.endAt, event.timezone), jsonLd, checkoutJson: serializeJson({ eventId: event.id, nativeAppScheme: checkoutAppScheme(deploymentConfig().environment), registrationMode: event.registrationMode || 'tickets', paymentPlan: event.paymentPlan?.enabled ? event.paymentPlan : null, offers: mapped.offers, preview, status: event.status, endAt: event.endAt }) };
     if (preview) {
       // Authenticated previews carry sanitized embedded images, never public draft URLs.
       for (const m of [mapped.hero, mapped.flyer, ...mapped.gallery, ...mapped.lineup.map((a: any) => a.image)].filter(Boolean)) m.url = `data:image/webp;base64,${(await service.media(event.id, m.assetId, res.locals.actor.uid)).toString('base64')}`;

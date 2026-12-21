@@ -7,6 +7,12 @@ class CustomTheme extends ChangeNotifier {
 
   static const Color _appBarColor = Color(0xFF121212);
 
+  static const TextStyle _buttonLabel = TextStyle(
+    fontFamily: 'Montserrat',
+    fontSize: 14,
+    fontWeight: FontWeight.w600,
+  );
+
   void toggleTheme() {
     isDarkTheme = !isDarkTheme;
     notifyListeners();
@@ -33,6 +39,7 @@ class CustomTheme extends ChangeNotifier {
       seedColor: PlutoColors.lilac,
       brightness: Brightness.dark,
       primary: PlutoColors.lilac,
+      onPrimary: PlutoColors.onAccent,
       secondary: PlutoColors.orange,
       surface: PlutoColors.surface,
       onSurface: PlutoColors.ink,
@@ -62,7 +69,8 @@ class CustomTheme extends ChangeNotifier {
       elevatedButtonTheme: ElevatedButtonThemeData(
           style: ElevatedButton.styleFrom(
         backgroundColor: PlutoColors.lilac,
-        foregroundColor: const Color(0xFF251432),
+        foregroundColor: PlutoColors.onAccent,
+        textStyle: _buttonLabel,
         elevation: 0,
         minimumSize: const Size(48, 48),
         padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
@@ -70,6 +78,7 @@ class CustomTheme extends ChangeNotifier {
       )),
       filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
+        textStyle: _buttonLabel,
         minimumSize: const Size(48, 48),
         padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -77,12 +86,27 @@ class CustomTheme extends ChangeNotifier {
       outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
         foregroundColor: PlutoColors.ink,
+        textStyle: _buttonLabel,
         minimumSize: const Size(48, 48),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
         side: const BorderSide(color: Color(0x55D4B2FF)),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       )),
+      textButtonTheme: TextButtonThemeData(
+          style: TextButton.styleFrom(textStyle: _buttonLabel)),
+      tabBarTheme: const TabBarThemeData(
+        labelStyle: _buttonLabel,
+        unselectedLabelStyle: _buttonLabel,
+        labelColor: PlutoColors.ink,
+        unselectedLabelColor: PlutoColors.muted,
+        dividerColor: Color(0x22D4B2FF),
+      ),
       inputDecorationTheme: InputDecorationTheme(
+        labelStyle: const TextStyle(color: PlutoColors.muted),
+        hintStyle: const TextStyle(color: Color(0xFF9C8FAB)),
+        helperStyle: const TextStyle(color: PlutoColors.muted),
+        helperMaxLines: 3,
+        errorMaxLines: 3,
         filled: true,
         fillColor: const Color(0xFF17121E),
         contentPadding:

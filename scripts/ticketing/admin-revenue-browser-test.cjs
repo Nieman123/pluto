@@ -58,7 +58,7 @@ async function api(page, path, data) {
     await page.locator('#weekly-revenue .weekly-stat-grid').waitFor();
     await page.locator('#system-health .toolbar-icon').waitFor();
     assert.equal(await page.locator('#orders-all .toolbar-icon[aria-hidden="true"]').count(), 1);
-    assert.equal(await page.locator('#events-back').isVisible(), false);
+    assert.equal(await page.locator('#events-back').getAttribute('aria-current'), 'page');
     assert.equal(await page.getByRole('link', { name: 'Explore events', exact: true }).count(), 0);
     assert.equal(await page.getByRole('link', { name: 'My tickets', exact: true }).count(), 0);
     await card.click(); await page.locator('.revenue-chart').waitFor();

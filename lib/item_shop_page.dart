@@ -18,7 +18,6 @@ class _ItemShopPageState extends State<ItemShopPage> {
   final UserProfileRepository _profileRepository = UserProfileRepository();
 
   String? _redeemingRewardId;
-  String _statusMessage = '';
   String? _ensureProfileUid;
   Future<void>? _ensureProfileFuture;
 
@@ -49,6 +48,39 @@ class _ItemShopPageState extends State<ItemShopPage> {
     return _ensureProfileFuture!;
   }
 
+  void _say(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Points are spent right away, so ask before the tap counts.
+  Future<void> _confirmRedeem({
+    required User user,
+    required RewardItem rewardItem,
+  }) async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: Text('Redeem ${rewardItem.name}?'),
+        content: Text(
+            'This spends ${rewardItem.pointsCost} of your Pluto Points.'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Redeem'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _redeemReward(user: user, rewardItem: rewardItem);
+  }
+
   Future<void> _redeemReward({
     required User user,
     required RewardItem rewardItem,
@@ -59,7 +91,6 @@ class _ItemShopPageState extends State<ItemShopPage> {
 
     setState(() {
       _redeemingRewardId = rewardItem.id;
-      _statusMessage = '';
     });
 
     try {
@@ -71,17 +102,14 @@ class _ItemShopPageState extends State<ItemShopPage> {
       if (!mounted) {
         return;
       }
-      setState(() {
-        _statusMessage =
-            'Reward request submitted: ${receipt['rewardName']} (${receipt['pointsCost']} Pluto Points).';
-      });
+      _say('Reward request submitted: ${receipt['rewardName']} '
+          '(${receipt['pointsCost']} Pluto Points).');
     } catch (error) {
       if (!mounted) {
         return;
       }
-      setState(() {
-        _statusMessage = 'Redeem failed: $error';
-      });
+      _say('Redeem failed: '
+          '${error is FirebaseException ? error.message ?? error.code : error}');
     } finally {
       if (mounted) {
         setState(() {
@@ -123,11 +151,11 @@ class _ItemShopPageState extends State<ItemShopPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 const Text(
-                  'Sign in to open the Rewards Shop',
+                  'Sign in to open the rewards shop',
                   style: TextStyle(
                     color: Colors.white,
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -138,7 +166,7 @@ class _ItemShopPageState extends State<ItemShopPage> {
                 const SizedBox(height: 14),
                 ElevatedButton(
                   onPressed: () => context.go('/sign-on'),
-                  child: const Text('Go To Sign On'),
+                  child: const Text('Sign in'),
                 ),
               ],
             ),
@@ -152,27 +180,16 @@ class _ItemShopPageState extends State<ItemShopPage> {
     return Card(
       color: const Color(0xFF332341),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            const Row(children: [
-              Icon(Icons.toll_outlined, color: PlutoColors.orange, size: 18),
-              SizedBox(width: 8),
-              Text('THE TREASURY',
-                  style: TextStyle(
-                      color: PlutoColors.orange,
-                      fontFamily: 'SourceCodePro',
-                      fontSize: 11,
-                      letterSpacing: 1.5)),
-            ]),
-            const SizedBox(height: 10),
             const Text(
-              'Your Rewards Wallet',
+              'Your rewards wallet',
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
+                fontSize: 24,
+                fontWeight: FontWeight.w700,
               ),
             ),
             const SizedBox(height: 12),
@@ -180,29 +197,16 @@ class _ItemShopPageState extends State<ItemShopPage> {
                 'Event check-ins and hidden QR codes turn into real perks.',
                 style: TextStyle(color: PlutoColors.muted, height: 1.5)),
             const SizedBox(height: 16),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: <Widget>[
-                _MetricChip(
-                  label: 'Pluto Points Balance',
-                  value: '${profile.pointsBalance}',
-                ),
-                _MetricChip(
-                  label: 'Lifetime Pluto Points',
-                  value: '${profile.lifetimePoints}',
-                ),
-                _MetricChip(
-                  label: 'Tier',
-                  value: profile.tierName,
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
+            PlutoStats(stats: <(String, String)>[
+              ('Points to spend', '${profile.pointsBalance}'),
+              ('Earned so far', '${profile.lifetimePoints}'),
+              ('Tier', profile.tierName),
+            ]),
+            const SizedBox(height: 20),
             ElevatedButton.icon(
               onPressed: () => context.go('/scan-qr'),
               icon: const Icon(Icons.qr_code_scanner),
-              label: const Text('Scan QR Code'),
+              label: const Text('Scan a QR code'),
             ),
           ],
         ),
@@ -217,7 +221,7 @@ class _ItemShopPageState extends State<ItemShopPage> {
     return Card(
       color: PlutoColors.surface,
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(20),
         child: StreamBuilder<List<RewardItem>>(
           stream: _profileRepository.watchActiveRewardItems(),
           builder:
@@ -228,11 +232,11 @@ class _ItemShopPageState extends State<ItemShopPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 const Text(
-                  'Rewards Shop',
+                  'Rewards shop',
                   style: TextStyle(
                     color: Colors.white,
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -259,7 +263,7 @@ class _ItemShopPageState extends State<ItemShopPage> {
                   const Padding(
                     padding: EdgeInsets.only(top: 12),
                     child: Text(
-                      'No reward items yet.',
+                      'Nothing in the shop right now. Check back before the next event.',
                       style: TextStyle(color: Colors.white70),
                     ),
                   ),
@@ -268,106 +272,93 @@ class _ItemShopPageState extends State<ItemShopPage> {
                       profile.pointsBalance >= reward.pointsCost;
                   final bool isRedeeming = _redeemingRewardId == reward.id;
 
-                  return Card(
-                    color: const Color(0xFF2B2038),
-                    margin: const EdgeInsets.only(top: 12),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Wrap(
-                            spacing: 12,
-                            runSpacing: 10,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: <Widget>[
-                              if (reward.imageBytes != null)
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(16),
-                                  child: Image.memory(
-                                    reward.imageBytes!,
-                                    width: 110,
-                                    height: 110,
-                                    fit: BoxFit.cover,
-                                  ),
+                  final int needed = reward.pointsCost - profile.pointsBalance;
+                  final int? left = reward.inventory;
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 20),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(16),
+                          child: reward.imageBytes == null
+                              ? const PlutoArtPlaceholder(width: 88, height: 88)
+                              : Image.memory(
+                                  reward.imageBytes!,
+                                  width: 88,
+                                  height: 88,
+                                  fit: BoxFit.cover,
                                 ),
-                              SizedBox(
-                                width: (MediaQuery.sizeOf(context).width - 96)
-                                    .clamp(0, 420)
-                                    .toDouble(),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: <Widget>[
-                                    Text(
-                                      reward.name,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 19,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                    if (reward.category.isNotEmpty)
-                                      Text(
-                                        reward.category,
-                                        style: const TextStyle(
-                                            color: Colors.white60),
-                                      ),
-                                    if (reward.description.isNotEmpty)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 4),
-                                        child: Text(
-                                          reward.description,
-                                          style: const TextStyle(
-                                            color: Colors.white70,
-                                          ),
-                                        ),
-                                      ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      'Cost: ${reward.pointsCost} Pluto Points'
-                                      '${reward.inventory == null ? '' : ' | Inventory: ${reward.inventory}'}',
-                                      style: const TextStyle(
-                                          color: Colors.white70),
-                                    ),
-                                  ],
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              Text(
+                                reward.name,
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  height: 1.25,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
+                              if (reward.description.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    reward.description,
+                                    style: const TextStyle(
+                                      color: PlutoColors.muted,
+                                      height: 1.45,
+                                    ),
+                                  ),
+                                ),
+                              const SizedBox(height: 8),
+                              Text.rich(TextSpan(children: <InlineSpan>[
+                                TextSpan(
+                                  text:
+                                      '${reward.pointsCost} ${reward.pointsCost == 1 ? 'point' : 'points'}',
+                                  style: const TextStyle(
+                                    color: PlutoColors.orange,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                if (left != null && left <= 20)
+                                  TextSpan(
+                                    text: left == 0
+                                        ? '  Out of stock'
+                                        : '  $left left',
+                                    style: const TextStyle(
+                                        color: PlutoColors.muted),
+                                  ),
+                              ])),
+                              const SizedBox(height: 10),
+                              if (canAfford)
+                                ElevatedButton(
+                                  onPressed: isRedeeming
+                                      ? null
+                                      : () => _confirmRedeem(
+                                            user: user,
+                                            rewardItem: reward,
+                                          ),
+                                  child: Text(isRedeeming
+                                      ? 'Redeeming...'
+                                      : 'Redeem'),
+                                )
+                              else
+                                OutlinedButton(
+                                  onPressed: () => _showCannotAffordMessage(
+                                    rewardItem: reward,
+                                    pointsBalance: profile.pointsBalance,
+                                  ),
+                                  child: Text(
+                                      '$needed more ${needed == 1 ? 'point' : 'points'} needed'),
+                                ),
                             ],
                           ),
-                          const SizedBox(height: 10),
-                          ElevatedButton(
-                            style: canAfford
-                                ? null
-                                : ElevatedButton.styleFrom(
-                                    backgroundColor: Colors.white24,
-                                    foregroundColor: Colors.white60,
-                                    elevation: 0,
-                                  ),
-                            onPressed: isRedeeming
-                                ? null
-                                : () {
-                                    if (!canAfford) {
-                                      _showCannotAffordMessage(
-                                        rewardItem: reward,
-                                        pointsBalance: profile.pointsBalance,
-                                      );
-                                      return;
-                                    }
-                                    _redeemReward(
-                                      user: user,
-                                      rewardItem: reward,
-                                    );
-                                  },
-                            child: Text(
-                              isRedeeming
-                                  ? 'Redeeming...'
-                                  : canAfford
-                                      ? 'Redeem'
-                                      : 'Not Enough Pluto Points',
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   );
                 }),
@@ -434,24 +425,6 @@ class _ItemShopPageState extends State<ItemShopPage> {
           const PlutoBackground(),
           body,
         ],
-      ),
-    );
-  }
-
-  Widget _buildStatusOverlay() {
-    return Align(
-      alignment: Alignment.bottomCenter,
-      child: Container(
-        margin: const EdgeInsets.all(18),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: Colors.black87,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Text(
-          _statusMessage,
-          style: const TextStyle(color: Colors.white),
-        ),
       ),
     );
   }
@@ -526,7 +499,6 @@ class _ItemShopPageState extends State<ItemShopPage> {
                     Positioned.fill(
                       child: _buildShopContent(user: user, profile: profile),
                     ),
-                    if (_statusMessage.isNotEmpty) _buildStatusOverlay(),
                   ],
                 );
               },
@@ -534,45 +506,6 @@ class _ItemShopPageState extends State<ItemShopPage> {
           },
         );
       },
-    );
-  }
-}
-
-class _MetricChip extends StatelessWidget {
-  const _MetricChip({
-    required this.label,
-    required this.value,
-  });
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: Colors.white10,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
-            label,
-            style: const TextStyle(color: Colors.white70),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

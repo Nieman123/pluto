@@ -7,6 +7,9 @@ export function setScannerSession(value) { scannerSession = value; }
 const scannerPaths = new Set(['staff/scan', 'staff/manifest', 'staff/scan-review', 'staff/guestlist', 'staff/guestlist/arrive', 'staff/attendance', 'staff/attendance/move', 'scanner/session', 'scanner/logout']);
 export const money = cents => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format((cents || 0) / 100);
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Stored states such as "pending-approval" read as "Pending approval" everywhere staff see them.
+export const stateLabel = value => { const text = String(value || '').replaceAll('-', ' ').trim(); return text ? text[0].toUpperCase() + text.slice(1) : '—'; };
+export const statePill = (value, text = stateLabel(value)) => value ? `<span class="status-pill status-${esc(String(value).toLowerCase().replace(/[^a-z-]/g, '-'))}">${esc(text)}</span>` : '—';
 export const accessKey = () => [...crypto.getRandomValues(new Uint8Array(32))].map(n => n.toString(16).padStart(2, '0')).join('');
 let clientId;
 function clientIdentity() {

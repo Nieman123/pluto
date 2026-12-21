@@ -60,19 +60,18 @@ class PaymentPlanCard extends StatelessWidget {
           children: <Widget>[
             Row(children: <Widget>[
               Expanded(
-                child: Text('PAYMENT PLAN',
+                child: Text('Payment plan',
                     style: TextStyle(
                         color: _accent.withValues(alpha: .9),
-                        fontSize: 11,
-                        letterSpacing: 1.4,
-                        fontWeight: FontWeight.w800)),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600)),
               ),
               _StatusChip(status: status),
             ]),
             const SizedBox(height: 10),
             Text(plan['eventTitle'] as String? ?? 'Pluto event',
                 style: const TextStyle(
-                    fontSize: 21, height: 1.25, fontWeight: FontWeight.w800)),
+                    fontSize: 21, height: 1.25, fontWeight: FontWeight.w700)),
             if (tickets.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
@@ -88,7 +87,7 @@ class PaymentPlanCard extends StatelessWidget {
                     TextSpan(
                         text: planMoney(paid),
                         style: const TextStyle(
-                            fontSize: 26, fontWeight: FontWeight.w900)),
+                            fontSize: 26, fontWeight: FontWeight.w700)),
                     TextSpan(
                         text: '  of ${planMoney(total)} paid',
                         style: const TextStyle(color: _muted, fontSize: 14)),
@@ -96,7 +95,7 @@ class PaymentPlanCard extends StatelessWidget {
                 ),
                 Text('${(progress * 100).round()}%',
                     style: const TextStyle(
-                        color: _accent, fontWeight: FontWeight.w800)),
+                        color: _accent, fontWeight: FontWeight.w700)),
               ],
             ),
             const SizedBox(height: 10),
@@ -332,16 +331,15 @@ class TicketCreditCard extends StatelessWidget {
                   color: PlutoColors.orange, size: 26),
               const SizedBox(width: 12),
               const Expanded(
-                child: Text('TICKET CREDIT',
+                child: Text('Ticket credit',
                     style: TextStyle(
                         color: PlutoColors.orange,
-                        fontSize: 11,
-                        letterSpacing: 1.4,
-                        fontWeight: FontWeight.w800)),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600)),
               ),
               Text(planMoney(available),
                   style: const TextStyle(
-                      fontSize: 24, fontWeight: FontWeight.w900)),
+                      fontSize: 24, fontWeight: FontWeight.w700)),
             ]),
             const SizedBox(height: 12),
             const Text(
