@@ -26,8 +26,13 @@ jobs:
           openssl pkcs12 -export -legacy -certpbe PBE-SHA1-RC2-40 -keypbe PBE-SHA1-3DES -macalg sha1 -inkey k -in c -passout pass:synthetic-only -out old.p12 || /opt/homebrew/opt/openssl@3/bin/openssl pkcs12 -export -legacy -certpbe PBE-SHA1-RC2-40 -keypbe PBE-SHA1-3DES -macalg sha1 -inkey k -in c -passout pass:synthetic-only -out old.p12
           for f in modern old; do
             for o in "" "-legacy"; do openssl pkcs12 -in $f.p12 -clcerts -nokeys -passin pass:synthetic-only $o >/dev/null 2>err && echo "RESULT openssl $f [$o] ok" || { echo "RESULT openssl $f [$o] FAILED"; tail -1 err; }; done
-            security create-keychain -p x $f.keychain-db; security unlock-keychain -p x $f.keychain-db
-            security import $f.p12 -P synthetic-only -k "$PWD/$f.keychain-db" -t cert -f pkcs12 -T /usr/bin/codesign && echo "RESULT import $f ok" || echo "RESULT import $f FAILED"
-            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k x $f.keychain-db >/dev/null && echo "RESULT partition $f ok" || echo "RESULT partition $f FAILED"
-            security find-identity -p codesigning $f.keychain-db | sed 's/^/RESULT /'
+            for t in "-t cert" "-t agg" ""; do
+              n="$f$(echo "$t" | tr -d ' -')"; K="$PWD/$n.keychain-db"
+              security create-keychain -p x "$K"; security set-keychain-settings -lut 21600 "$K"; security unlock-keychain -p x "$K"
+              security import $f.p12 -P synthetic-only -k "$K" $t -f pkcs12 -T /usr/bin/codesign -T /usr/bin/security && echo "RESULT import $f [$t] ok" || echo "RESULT import $f [$t] FAILED"
+              security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k x "$K" >/dev/null && echo "RESULT partition $f [$t] ok" || echo "RESULT partition $f [$t] FAILED"
+              security list-keychains -d user -s "$K"
+              ID=$(security find-identity -p codesigning "$K" | awk '/[0-9]\)/{print $2; exit}'); echo "RESULT identity $f [$t] ${ID:-none}"
+              cp /bin/ls probe; codesign --force --sign "${ID:-none}" --keychain "$K" probe && echo "RESULT codesign $f [$t] ok" || echo "RESULT codesign $f [$t] FAILED"
+            done
           done
