@@ -65,3 +65,36 @@ jobs:
           path: build/ios/iphonesimulator/Runner.app
           if-no-files-found: error
           retention-days: 7
+      - name: Launch in the iOS 27 simulator
+        run: |
+          D=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in d.items() if 'iOS-27-2' in k for x in v if x['name']=='iPhone 17'))")
+          xcrun simctl boot "$D"; xcrun simctl bootstatus "$D" -b
+          xcrun simctl install "$D" build/ios/iphonesimulator/Runner.app
+          xcrun simctl launch "$D" events.pluto.app.staging
+          sleep 60
+          mkdir -p shot; xcrun simctl io "$D" screenshot shot/launch.png
+          xcrun simctl spawn "$D" launchctl list | grep -i pluto
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: trial-launch
+          path: shot
+  device:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: '3.47.8'
+          channel: stable
+          cache: true
+      - name: Release device build
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
+          python3 scripts/ios/release-signing.py toolchain
+          flutter pub get --enforce-lockfile
+          flutter build ios --release --no-codesign --flavor staging --dart-define-from-file=config/ios/staging.json
+          for k in DTSDKName DTXcode NSLocationAlwaysAndWhenInUseUsageDescription; do /usr/libexec/PlistBuddy -c "Print $k" build/ios/iphoneos/Runner.app/Info.plist; done
