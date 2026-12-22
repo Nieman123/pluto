@@ -100,6 +100,10 @@ test('a rental inquiry is saved and emailed; bots, other sites and floods are no
   assert.equal(inquiries().length,1); assert.equal(inquiries()[0].emailed,true); assert.equal(sent.length,1);
   assert.equal((await submitInquiry(post({...valid,website:'spam'}),db,deliver)).sent,true);
   assert.equal((await submitInquiry(post(valid,{origin:'https://evil.example'}),db,deliver)).status,403);
+  // Real form posts can arrive with a hidden origin and only the browser's marker.
+  assert.equal((await submitInquiry(post({...valid,website:'x'},{origin:'null','sec-fetch-site':'same-origin'}),db,deliver)).status,200);
+  assert.equal((await submitInquiry(post(valid,{origin:'null'}),db,deliver)).status,403);
+  assert.equal((await submitInquiry(post(valid,{'sec-fetch-site':'cross-site'}),db,deliver)).status,403);
   assert.equal(inquiries().length,1);
   for (let i=0;i<4;i++) await submitInquiry(post(valid),db,deliver);
   assert.equal((await submitInquiry(post(valid),db,deliver)).status,429); assert.equal(sent.length,5);

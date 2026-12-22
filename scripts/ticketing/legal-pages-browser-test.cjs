@@ -34,6 +34,15 @@ if (process.env.GCLOUD_PROJECT !== 'demo-pluto-ticketing') throw Error('Isolated
       const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
       assert.deepEqual(result.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })), []);
     }
+    // A real form post must pass the same-site check. The spam field is filled
+    // so the server accepts the request without saving or emailing anything.
+    await page.goto(base + '/rentals');
+    await page.locator('.rental-form [name=name]').fill('Form check');
+    await page.locator('.rental-form [name=email]').fill('form-check@example.test');
+    await page.locator('.rental-form [name=website]').fill('spam', { force: true });
+    const [sent] = await Promise.all([page.waitForResponse(r => r.request().method() === 'POST'), page.locator('.rental-form button[type=submit]').click()]);
+    assert.equal(sent.status(), 200, 'the quote form accepts a request from its own page');
+    await page.getByRole('status').filter({ hasText: 'Got it, thanks!' }).waitFor();
     await page.goto(base + '/app/sign-up');
     await page.locator('flt-semantics-placeholder').evaluate(el => el.click(), { timeout: 15000 });
     await page.getByRole('button', { name: 'Privacy Policy', exact: true }).waitFor({ timeout: 60000 });
