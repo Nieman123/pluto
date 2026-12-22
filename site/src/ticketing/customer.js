@@ -21,6 +21,30 @@ export function initCheckout() {
   let nativePending = nativeContext;
   const contacts = { buyerName: form.elements.buyerName, email: form.elements.email };
   const filledFromAccount = new Map();
+  // Signing in leaves this page, so keep the cart and plan choice and put them back on return.
+  const signInCartKey = `pluto-sign-in-cart-${config.eventId}`;
+  function signInForPlan() {
+    const plan = form.querySelector('[name=payPlan]:checked')?.value || 'full';
+    localStorage.setItem(signInCartKey, JSON.stringify({ items: selectedItems(), plan, promoCode: form.elements.promoCode?.value || '', savedAt: Date.now() }));
+    location.assign(`/app/sign-on?returnTo=${encodeURIComponent(location.pathname)}`);
+  }
+  function restoreSignInCart() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(signInCartKey) || 'null'); } catch { /* Ignore a damaged entry. */ }
+    localStorage.removeItem(signInCartKey);
+    if (!saved || frozen || nativeApp || !(Date.now() - saved.savedAt < 3600000) || !Array.isArray(saved.items) || !saved.items.length) return;
+    form.querySelectorAll('[data-ticket-quantity]').forEach(select => { select.value = '0'; });
+    for (const item of saved.items) {
+      const select = form.elements[item.offerId];
+      if (select?.matches?.('[data-ticket-quantity]') && [...select.options].some(o => o.value === String(item.quantity))) select.value = String(item.quantity);
+    }
+    if (form.elements.promoCode && typeof saved.promoCode === 'string') form.elements.promoCode.value = saved.promoCode.slice(0, 100);
+    const plan = form.querySelector(`[name=payPlan][value="${['full', 'monthly', 'biweekly'].includes(saved.plan) ? saved.plan : 'full'}"]`);
+    if (plan) plan.checked = true;
+    cartSummary();
+    form.scrollIntoView({ block: 'start' });
+    message('Welcome back. Your tickets and payment choice are still selected.');
+  }
   const selectedItems = () => [...form.querySelectorAll('[data-ticket-quantity]')].filter(s => Number(s.value) > 0).map(s => ({ offerId: s.name, quantity: Number(s.value) }));
   const freeRsvp = request => request.checkoutKind ? request.checkoutKind === 'rsvp' : rsvp && !request.items.some(item => config.offers.find(o => o.id === item.offerId)?.unitAmount > 0);
   // Pay over time and Pluto ticket credit. The server quote is authoritative:
@@ -80,6 +104,7 @@ export function initCheckout() {
       try { const quote = await api('plan/quote', body); if (seq === state.seq) { state.quote = quote; render(); } }
       catch { if (seq === state.seq) { state.quote = null; state.key = ''; render(); } }
     }
+    box?.querySelector('#plan-sign-in a')?.addEventListener('click', event => { event.preventDefault(); signInForPlan(); });
     box?.addEventListener('change', event => { if (event.target.matches('[name=payPlan],[name=useCredit]')) { if (event.target.name === 'useCredit') load(); render(); cartSummary(); } });
     return {
       refresh(force = false) { if (force) state.key = ''; clearTimeout(state.timer); state.timer = setTimeout(load, 250); render(); },
@@ -93,7 +118,7 @@ export function initCheckout() {
       request() {
         const quote = state.quote, cadence = choice();
         const plan = cadence !== 'full' ? quote?.plans?.find(p => p.cadence === cadence && p.available) : null;
-        if (cadence !== 'full' && !account) { const link = box?.querySelector('#plan-sign-in a'); if (link) location.assign(link.href); throw new Error('Sign in to pay over time.'); }
+        if (cadence !== 'full' && !account) { signInForPlan(); throw new Error('Sign in to pay over time.'); }
         if (cadence !== 'full' && !plan) throw new Error('That payment schedule is not available for this cart. Choose another option.');
         if (plan && !form.elements.planAgree?.checked) throw new Error('Review and accept the payment plan terms to continue.');
         if (plan) return { checkoutKind: 'plan', cadence, agreed: true, useCredit: useCredit() || !form.elements.useCredit };
@@ -168,6 +193,7 @@ export function initCheckout() {
   }).finally(() => { nativePending = false; lockCart(); }) : Promise.resolve();
   setCheckoutReady(nativeReady);
   if (nativePending) lockCart();
+  restoreSignInCart();
   const promoter = new URLSearchParams(location.search).get('ref');
   if (promoter && /^[a-zA-Z0-9_-]{1,80}$/.test(promoter)) localStorage.setItem(`pluto-promoter-${config.eventId}`, JSON.stringify({ promoterId: promoter, promoterClickedAt: Date.now() }));
   form.addEventListener('input', event => {

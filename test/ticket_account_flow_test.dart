@@ -28,4 +28,19 @@ void main() {
       expect(ticketAccountReturn(value), null);
     }
   });
+  test('website event pages are allowed as sign-in returns, path only', () {
+    expect(ticketAccountReturn('/events/manafest-2027'), '/events/manafest-2027');
+    expect(signedInDestination('/events/manafest-2027?x=1#pay'),
+        '/events/manafest-2027');
+    for (final String value in <String>[
+      'https://evil.example/events/manafest',
+      '//evil.example/events/manafest',
+      '/events/',
+      '/events/Bad_Slug',
+      '/events/manafest/media/1',
+      '/events/../admin'
+    ]) {
+      expect(eventPageReturn(value), null, reason: value);
+    }
+  });
 }
