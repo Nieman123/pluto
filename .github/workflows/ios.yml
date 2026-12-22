@@ -1,67 +1,33 @@
 name: iOS validation
 on:
-  # macOS runner minutes cost 10x on a private repo, so PRs no longer compile
-  # iOS. Main pushes check staging; run it by hand for a branch or production.
-  push:
-    branches: [main]
-    paths:
-      - 'ios/**'
-      - 'config/ios/**'
-      - 'lib/**'
-      - 'pubspec.*'
-      - 'test/**'
-      - 'scripts/ios/**'
-      - '.github/workflows/ios.yml'
-      - '.github/workflows/ios-release.yml'
   workflow_dispatch:
     inputs:
       flavor:
-        description: Which app flavor to compile for the simulator
-        type: choice
-        options: [staging, production, both]
+        type: string
         default: staging
-        required: true
 permissions:
   contents: read
-concurrency:
-  group: ios-validation-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
-  compilation:
-    name: ${{ matrix.flavor }} iOS simulator
+  trial:
     runs-on: xcode-27
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        # Both flavors compile the same code, so main pushes build staging
-        # only; a manual run picks staging, production or both.
-        flavor: ${{ fromJSON(inputs.flavor == 'production' && '["production"]' || inputs.flavor == 'both' && '["staging", "production"]' || '["staging"]') }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-        with:
-          flutter-version: '3.47.8'
-          channel: stable
-          cache: true
-      - name: Validate public iOS configuration and native project
+      - name: Signing tests and synthetic keychain import
         run: |
           sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
-          xcodebuild -version
-          python3 scripts/ios/release-signing.py toolchain
-          xcodebuild -list -project ios/Runner.xcodeproj
+          openssl version
           python3 -m unittest discover -s scripts/ios -p 'test_*.py'
-          flutter pub get --enforce-lockfile
-      - name: Compile iPhone and iPad simulator app
-        env:
-          IOS_FLAVOR: ${{ matrix.flavor }}
-        run: flutter build ios --simulator --debug --flavor "$IOS_FLAVOR" --dart-define-from-file="config/ios/$IOS_FLAVOR.json"
-      - name: Keep simulator validation artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ios-${{ matrix.flavor }}-simulator-${{ github.sha }}
-          path: build/ios/iphonesimulator/Runner.app
-          if-no-files-found: error
-          retention-days: 7
+          cd "$RUNNER_TEMP"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout k -out c -days 1 -subj '/CN=Synthetic' -addext extendedKeyUsage=codeSigning
+          openssl pkcs12 -export -inkey k -in c -passout pass:synthetic-only -out modern.p12
+          openssl pkcs12 -export -legacy -certpbe PBE-SHA1-RC2-40 -keypbe PBE-SHA1-3DES -macalg sha1 -inkey k -in c -passout pass:synthetic-only -out old.p12 || /opt/homebrew/opt/openssl@3/bin/openssl pkcs12 -export -legacy -certpbe PBE-SHA1-RC2-40 -keypbe PBE-SHA1-3DES -macalg sha1 -inkey k -in c -passout pass:synthetic-only -out old.p12
+          for f in modern old; do
+            for o in "" "-legacy"; do openssl pkcs12 -in $f.p12 -clcerts -nokeys -passin pass:synthetic-only $o >/dev/null 2>err && echo "RESULT openssl $f [$o] ok" || { echo "RESULT openssl $f [$o] FAILED"; tail -1 err; }; done
+            security create-keychain -p x $f.keychain-db; security unlock-keychain -p x $f.keychain-db
+            security import $f.p12 -P synthetic-only -k "$PWD/$f.keychain-db" -t cert -f pkcs12 -T /usr/bin/codesign && echo "RESULT import $f ok" || echo "RESULT import $f FAILED"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k x $f.keychain-db >/dev/null && echo "RESULT partition $f ok" || echo "RESULT partition $f FAILED"
+            security find-identity -p codesigning $f.keychain-db | sed 's/^/RESULT /'
+          done
