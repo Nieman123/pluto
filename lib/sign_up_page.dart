@@ -9,6 +9,7 @@ import 'src/email_verification.dart';
 import 'src/google_auth.dart';
 import 'src/legal_links.dart';
 import 'src/nav_bar/nav_bar.dart';
+import 'src/sign_in_return.dart';
 import 'src/theme/pluto_ui.dart';
 import 'src/ticket_access_store.dart';
 import 'src/ticket_account_flow.dart';
@@ -58,7 +59,7 @@ class _SignUpPageState extends State<SignUpPage> {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     ticketAccessRemove('pluto-account-email');
     ticketAccessRemove('pluto-account-name');
-    context.go(signedInDestination(widget.returnTo));
+    goAfterSignIn(context, widget.returnTo);
     if (notice != null) {
       messenger.showSnackBar(SnackBar(
           content: Text(notice), duration: const Duration(seconds: 10)));

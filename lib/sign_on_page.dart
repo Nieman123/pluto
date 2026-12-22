@@ -10,6 +10,7 @@ import 'src/email_verification.dart';
 import 'src/google_auth.dart';
 import 'src/nav_bar/nav_bar.dart';
 import 'src/scanner/scanner_pin_entry.dart';
+import 'src/sign_in_return.dart';
 import 'src/theme/pluto_ui.dart';
 import 'src/ticket_access_store.dart';
 import 'src/ticket_account_flow.dart';
@@ -163,7 +164,7 @@ class _SignOnPageState extends State<SignOnPage> {
         }
         ticketAccessRemove('pluto-account-email');
         ticketAccessRemove('pluto-account-name');
-        context.go(signedInDestination(widget.returnTo));
+        goAfterSignIn(context, widget.returnTo);
         return;
       }
       setState(() {
