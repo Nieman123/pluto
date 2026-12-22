@@ -20,13 +20,16 @@ import {
 
 const day = 86400000;
 /** Bump when the payment plan terms on /terms#payment-plans change. Stored on every plan as proof of what the buyer agreed to. */
-export const planTermsVersion = '2026-12-21';
+export const planTermsVersion = '2026-12-22';
 export const planOpenStatuses = ['provisioning', 'open'];
 export const planLiveStatuses = ['active', 'past-due'];
 const terminal = ['paid', 'cancelled', 'refunded', 'expired'];
 const closed = ['paying-off', ...terminal];
 
 export interface PlanPayment { id: string; kind: 'deposit' | 'installment' | 'manual'; amount: number; toward: number; fee: number; at: number; refunded?: number }
+/** What a cancellation refunds from one payment: the part paid toward tickets that is not refunded yet. */
+export const refundablePart = (p: PlanPayment) => Math.max(0, p.amount - (p.fee || 0) - (p.refunded || 0));
+export const cancelRefundAmount = (payments: PlanPayment[]) => payments.reduce((n, p) => n + refundablePart(p), 0);
 export interface PlanEntry { dueAt: number; amount: number; paid: number }
 export interface Plan {
   eventId: string; eventTitle: string; eventSlug: string; ownerUid: string; email: string; name: string; inputHash: string;
@@ -474,7 +477,7 @@ export class Plans extends Communications {
         nextChargeAt: paused ? null : retry !== null && retry <= graceEndsAt ? retry : null });
       const due = amountDueNow(plan, now);
       const kind: EmailKind | null = failures <= 2 ? 'plan-failed' : failures === 3 ? 'plan-final-notice' : null;
-      if (kind) this.queuePlanEmail(tx, planId, kind, plan, { amount: due, note: [`Amount due: ${money(due)}`, `Pay by: ${dateLabel(graceEndsAt, plan.timezone)}`, `Paid toward tickets so far: ${money(plan.paidAmount + plan.creditApplied)}`, `If it's still unpaid after that date, your order is cancelled, the tickets go back on sale, and what you've paid toward tickets becomes Pluto ticket credit for 12 months.`].join('\n') }, `${failedAt}-${failures}`);
+      if (kind) this.queuePlanEmail(tx, planId, kind, plan, { amount: due, note: [`Amount due: ${money(due)}`, `Pay by: ${dateLabel(graceEndsAt, plan.timezone)}`, `Paid toward tickets so far: ${money(plan.paidAmount + plan.creditApplied)}`, `If it's still unpaid after that date, your order is cancelled, the tickets go back on sale, and what you've paid toward tickets is refunded to your card (the plan fee is non-refundable).`].join('\n') }, `${failedAt}-${failures}`);
     });
   }
 
@@ -496,7 +499,7 @@ export class Plans extends Communications {
       nextPayment: next >= 0 ? { dueAt: plan.schedule[next].dueAt, amount: plan.schedule[next].amount - plan.schedule[next].paid, label: dateLabel(plan.schedule[next].dueAt, plan.timezone) } : null,
       schedule: plan.schedule.map(entry => ({ dueAt: entry.dueAt, amount: entry.amount, paid: entry.paid, label: dateLabel(entry.dueAt, plan.timezone) })),
       graceEndsAt: plan.graceEndsAt || null, graceEndsLabel: plan.graceEndsAt ? dateLabel(plan.graceEndsAt, plan.timezone) : '', lastFailure: plan.status === 'past-due' ? plan.lastFailure || '' : '',
-      orderId: plan.orderId || '', creditId: plan.creditId || '', createdAt: plan.createdAt, cancelledAt: plan.cancelledAt || null, paused: !!plan.pausedAt };
+      orderId: plan.orderId || '', creditId: plan.creditId || '', createdAt: plan.createdAt, cancelledAt: plan.cancelledAt || null, paused: !!plan.pausedAt, refundOnCancel: cancelRefundAmount(plan.payments || []), refundDue: (plan as any).refundDue || 0, refundPending: !!(plan as any).refundPending };
   }
   async myPlans(actor: DecodedIdToken) {
     const docs = (await this.db.collection('ticketingPlans').where('ownerUid', '==', actor.uid).get()).docs;
@@ -531,7 +534,7 @@ export class Plans extends Communications {
     const plan = await this.ownedPlan(planId, actor);
     if (planOpenStatuses.includes(plan.status)) { await this.closePlanCheckout(planId); return { status: (await this.plan(planId).get()).data()!.status }; }
     if (checkoutOnly) return { status: plan.status };
-    return this.cancelToCredit(planId, 'Cancelled by the buyer.');
+    return this.cancelAndRefund(planId, 'Cancelled by the buyer.');
   }
   async closePlanCheckout(planId: string) {
     const plan = (await this.plan(planId).get()).data() as Plan | undefined;
@@ -547,28 +550,55 @@ export class Plans extends Communications {
     } else if (plan.providerState !== 'sending') await this.releasePlan(planId, 'Checkout closed.');
   }
 
-  /** Ends a live plan: tickets go back on sale and everything paid toward tickets becomes 12-month credit. */
-  async cancelToCredit(planId: string, reason: string) {
+  /**
+   * Ends a live plan: tickets go back on sale, card payments toward tickets are
+   * refunded to the card (the plan fee is kept), and any ticket credit the buyer
+   * applied is restored as credit.
+   */
+  async cancelAndRefund(planId: string, reason: string) {
     const plan = (await this.plan(planId).get()).data() as Plan | undefined;
     if (!plan) fail('Payment plan not found.', 404);
     for (const session of plan.manualSessions || []) {
       try { await this.stripe().checkout.sessions.expire(session.id); } catch { /* Already complete or expired. */ }
       await this.verifyPlanSession(planId, session.id).catch(() => null);
     }
-    const creditId = `plan_${planId}`.slice(0, 80);
+    const creditId = `restore_${planId}`.slice(0, 80);
     const result = await this.db.runTransaction(async tx => {
       const ref = this.plan(planId), current = (await tx.get(ref)).data() as Plan;
-      if (!planLiveStatuses.includes(current.status)) return { status: current.status, credit: 0 };
+      if (!planLiveStatuses.includes(current.status)) return { status: current.status, refund: 0, credit: 0 };
       if ((current.chargeLeaseUntil || 0) > Date.now()) fail('A payment is being processed right now. Try again in a few minutes.', 409);
       const reads = await this.inventoryReads(tx, current), existing = await tx.get(this.credit(creditId));
-      const amount = current.paidAmount + current.creditApplied;
+      const refund = cancelRefundAmount(current.payments), credit = current.creditApplied;
       this.releasePlanInventory(tx, current, reads);
-      if (amount > 0 && !existing.exists) this.issueCredit(tx, creditId, { ownerUid: current.ownerUid, email: current.email, name: current.name, amount, sourceLabel: `${current.eventTitle} payment plan`, planId, eventId: current.eventId });
-      tx.update(ref, { status: 'cancelled', cancelledAt: Date.now(), cancelReason: reason, creditId: amount > 0 ? creditId : '', nextChargeAt: null, remindAt: null, manualSessions: [] });
-      this.queuePlanEmail(tx, planId, 'plan-cancelled', current, { amount, note: amount > 0 ? [`Ticket credit: ${money(amount)}`, `Credit expires: ${dateLabel(Date.now() + creditLifetimeMs, current.timezone)}`].join('\n') : 'No payments toward tickets had been made, so no credit was issued.' });
-      return { status: 'cancelled', credit: amount };
+      if (credit > 0 && !existing.exists) this.issueCredit(tx, creditId, { ownerUid: current.ownerUid, email: current.email, name: current.name, amount: credit, sourceLabel: `${current.eventTitle} credit returned`, planId, eventId: current.eventId });
+      tx.update(ref, { status: 'cancelled', cancelledAt: Date.now(), cancelReason: reason, creditId: credit > 0 ? creditId : '', refundDue: refund, refundPending: refund > 0, nextChargeAt: null, remindAt: null, manualSessions: [] });
+      const note = [...(refund > 0 ? [`Refund to your card: ${money(refund)}`] : []), ...(credit > 0 ? [`Ticket credit returned: ${money(credit)}`] : []), ...(current.feePaid ? [`Plan fee kept: ${money(current.feePaid)}`] : [])];
+      this.queuePlanEmail(tx, planId, 'plan-cancelled', current, { amount: refund, note: note.length ? note.join('\n') : 'No payments toward tickets had been made, so there is nothing to refund.' });
+      return { status: 'cancelled', refund, credit };
     });
+    if (result.refund > 0) await this.refundCancelledPlan(planId).catch(() => undefined); // The plan worker retries.
     return result;
+  }
+  /** Refunds a cancelled plan's card payments toward tickets, newest first. Safe to repeat. */
+  async refundCancelledPlan(planId: string) {
+    const plan = (await this.plan(planId).get()).data() as Plan & { refundPending?: boolean };
+    if (!plan || plan.status !== 'cancelled' || !plan.refundPending) return;
+    try {
+      for (const payment of [...plan.payments].sort((a, b) => b.at - a.at)) {
+        const amount = refundablePart(payment);
+        if (amount <= 0) continue;
+        const refund = await this.stripe().refunds.create({ payment_intent: payment.id, amount, metadata: { pluto_plan_id: planId, pluto_plan_cancel: '1' } }, { idempotencyKey: `pluto-plan-cancel-refund-${planId}-${payment.id}` });
+        if (refund.amount !== amount) fail('Plan refund does not match the payment.', 409);
+        await this.db.runTransaction(async tx => {
+          const ref = this.plan(planId), current = (await tx.get(ref)).data() as Plan;
+          tx.update(ref, { payments: current.payments.map(p => p.id === payment.id ? { ...p, refunded: (p.refunded || 0) + amount } : p) });
+        });
+      }
+      await this.plan(planId).update({ refundPending: false, refundedAt: Date.now(), refundError: FieldValue.delete() });
+    } catch (error: any) {
+      await this.plan(planId).update({ refundError: String(error?.message || error).slice(0, 300), refundAttemptAt: Date.now(), reviewReason: 'The cancellation refund has not gone through yet. It retries automatically; check Stripe if this stays.' });
+      throw error;
+    }
   }
 
   /** Staff: cancel a plan and refund every card payment (including the plan fee), e.g. for a cancelled event. */
@@ -775,7 +805,7 @@ export class Plans extends Communications {
     await run(grace.docs, async doc => {
       const plan = doc.data() as Plan;
       if (await stopIfCancelled(doc)) return;
-      if (plan.graceEndsAt && plan.graceEndsAt <= Date.now() && !plan.nextChargeAt) await this.cancelToCredit(doc.id, `Payment not received within ${planGraceDays} days.`);
+      if (plan.graceEndsAt && plan.graceEndsAt <= Date.now() && !plan.nextChargeAt) await this.cancelAndRefund(doc.id, `Payment not received within ${planGraceDays} days.`);
     });
     await run(payoffs.docs, doc => this.payoff(doc.id));
     await run(reminders.docs, async doc => {
@@ -788,6 +818,9 @@ export class Plans extends Communications {
         if (plan.remindedFor !== entry.dueAt) this.queuePlanEmail(tx, doc.id, 'plan-reminder', plan, { amount: entry.amount - entry.paid, note: [`Next charge: ${money(entry.amount - entry.paid)} on ${dateLabel(entry.dueAt, plan.timezone)}`, `Card: ${plan.card ? `${brandName(plan.card.brand)} ending ${plan.card.last4}` : 'Saved card'}`, this.scheduleNote(plan)].join('\n') }, String(entry.dueAt));
       });
     });
+    // Cancellation refunds that did not go through the first time.
+    const stuckRefunds = await plans.where('refundPending', '==', true).limit(20).get();
+    await run(stuckRefunds.docs, doc => this.refundCancelledPlan(doc.id));
     const [cardChecks, disputeSubmits, creditReminders] = await Promise.all([
       plans.where('cardCheckAt', '<=', now).orderBy('cardCheckAt').limit(50).get(),
       plans.where('disputeSubmitAt', '<=', now).orderBy('disputeSubmitAt').limit(20).get(),
@@ -832,20 +865,25 @@ export class Plans extends Communications {
     await this.role(uid, eventId, ['manager', 'refund', 'support']);
     const docs = (await this.db.collection('ticketingPlans').where('eventId', '==', eventId).get()).docs
       .filter(doc => doc.data().kind === 'installments' && !['provisioning', 'open', 'expired'].includes(doc.data().status));
+    const raw = new Map(docs.map(doc => [doc.id, doc.data() as Plan & { refundPending?: boolean }]));
     const plans = docs.map(doc => { const plan = doc.data() as Plan; return { ...this.publicPlan(doc.id, plan), name: plan.name, email: plan.email, failures: plan.failures || 0, reviewReason: plan.reviewReason || '',
       pausedAt: plan.pausedAt || null, pauseNote: plan.pauseNote || '', agreedAt: plan.consent?.agreedAt || null, termsVersion: plan.consent?.termsVersion || '', cancelReason: plan.cancelReason || '' }; })
       .sort((a, b) => b.createdAt - a.createdAt);
     const live = plans.filter(p => planLiveStatuses.includes(p.status));
     const event = (await this.event(eventId).get()).data();
     return { plans, eventCancelled: event?.status === 'cancelled', summary: { active: live.length, pastDue: live.filter(p => p.status === 'past-due').length, paused: live.filter(p => p.paused).length,
-      collected: plans.reduce((n, p) => n + p.paid, 0), scheduled: live.reduce((n, p) => n + p.outstanding, 0), tickets: live.reduce((n, p) => n + p.tickets.length, 0) } };
+      collected: plans.reduce((n, p) => n + p.paid, 0), scheduled: live.reduce((n, p) => n + p.outstanding, 0), tickets: live.reduce((n, p) => n + p.tickets.length, 0),
+      // Card money on open plans that goes back if every one of them cancelled today, plus cancellation refunds still going through.
+      refundable: live.reduce((n, p) => n + cancelRefundAmount(raw.get(p.planId)!.payments || []), 0),
+      refundsPending: [...raw.values()].filter(p => p.status === 'cancelled' && p.refundPending).reduce((n, p) => n + cancelRefundAmount(p.payments || []), 0),
+      feesKept: [...raw.values()].filter(p => ['active', 'past-due', 'paying-off', 'paid', 'cancelled'].includes(p.status)).reduce((n, p) => n + (p.feePaid || 0), 0) } };
   }
   async staffCancelPlan(planId: string, rawNote: unknown, uid: string) {
     const plan = (await this.plan(planId).get()).data() as Plan | undefined;
     if (!plan) fail('Payment plan not found.', 404);
     await this.role(uid, plan.eventId, ['refund', 'manager']);
     const note = text(rawNote, 'cancellation note', 500, true);
-    const result = await this.cancelToCredit(planId, `Cancelled by staff: ${note}`);
+    const result = await this.cancelAndRefund(planId, `Cancelled by staff: ${note}`);
     await this.event(plan.eventId).collection('audit').add({ action: 'plan-cancelled', planId, uid, note, at: Date.now() });
     return result;
   }
@@ -982,10 +1020,12 @@ export class Plans extends Communications {
     const consent = plan.consent, date = (ms: number) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: plan.timezone || 'America/New_York' });
     const address = plan.billingAddress ? [plan.billingAddress.line1, plan.billingAddress.city, plan.billingAddress.state, plan.billingAddress.postal_code, plan.billingAddress.country].filter(Boolean).join(', ') : '';
     const clientIp = (consent?.forwardedFor || '').split(',')[0].trim() || consent?.ip || '';
-    const terms = `Pluto payment plan terms (version ${consent?.termsVersion || 'n/a'}), shown at checkout and at ${baseUrl()}/terms#payment-plans: the buyer pays a deposit and a non-refundable plan fee, then the saved card is charged automatically on the dates shown. A reminder email is sent before each charge. The buyer can pay early, change the card or cancel at any time in the Pluto app. If a payment is not made within 10 days of a failed charge, the plan is cancelled and the amount paid toward tickets becomes Pluto ticket credit valid for 12 months. Tickets are issued once the plan is paid in full.`;
+    // Terms before 2026-12-22 turned cancelled plans into credit; quote what this buyer agreed to.
+    const refundTerms = (consent?.termsVersion || '') >= '2026-12-22';
+    const terms = `Pluto payment plan terms (version ${consent?.termsVersion || 'n/a'}), shown at checkout and at ${baseUrl()}/terms#payment-plans: the buyer pays a deposit and a non-refundable plan fee, then the saved card is charged automatically on the dates shown. A reminder email is sent before each charge. The buyer can pay early, change the card or cancel at any time in the Pluto app. If a payment is not made within 10 days of a failed charge, the plan is cancelled and ${refundTerms ? 'the amount paid toward tickets is refunded to the card (the plan fee is kept)' : 'the amount paid toward tickets becomes Pluto ticket credit valid for 12 months'}. Tickets are issued once the plan is paid in full.`;
     const lines = [
       `Layaway payment plan ${planId} for ${plan.eventTitle} (${plan.units.length} ticket${plan.units.length === 1 ? '' : 's'}, ${money(plan.total)} total, plan fee ${money(plan.feeAmount)}).`,
-      consent ? `On ${new Date(consent.agreedAt).toISOString()} the buyer, signed in to their Pluto account (${plan.email}), ticked the box "I agree to the payment plan terms: my saved card is charged automatically on the dates above" on the ${consent.platform === 'app' ? 'Pluto app' : 'pluto.events'} checkout. IP address: ${clientIp || 'not recorded'}. Device: ${consent.userAgent || 'not recorded'}.` : '',
+      consent ? `On ${new Date(consent.agreedAt).toISOString()} the buyer, signed in to their Pluto account (${plan.email}), ticked the box "${(consent.termsVersion || '') >= '2026-12-21' ? 'I agree to the payment plan terms and authorize Pluto to charge my saved card automatically on the dates above until the plan is paid off or I cancel' : 'I agree to the payment plan terms: my saved card is charged automatically on the dates above'}" on the ${consent.platform === 'app' ? 'Pluto app' : 'pluto.events'} checkout. IP address: ${clientIp || 'not recorded'}. Device: ${consent.userAgent || 'not recorded'}.` : '',
       consent ? `Schedule shown before agreeing: ${money(consent.dueToday)} today, then ${consent.scheduleShown.map(entry => `${money(entry.amount)} on ${date(entry.dueAt)}`).join(', ')}.` : '',
       `Payments received: ${plan.payments.map(payment => `${money(payment.amount)} on ${date(payment.at)} (${payment.kind})`).join(', ') || 'none'}.`,
       `The buyer received a confirmation email at sign-up, a reminder email before each automatic charge, and a receipt after each payment. Plan holders also get access to the festival section of the Pluto app while the plan is active.`,

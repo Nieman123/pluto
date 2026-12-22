@@ -2,7 +2,7 @@ import { fail } from './domain';
 
 // Pluto payment plans are layaway, not credit: no interest, a flat plan fee,
 // tickets issue only after the last payment, and the buyer may stop at any
-// time. Money already paid toward tickets becomes Pluto ticket credit.
+// time. Money already paid toward tickets is refunded to the card when a plan is cancelled.
 export type PlanCadence = 'monthly' | 'biweekly';
 export const planCadences: PlanCadence[] = ['monthly', 'biweekly'];
 export const planGraceDays = 10;

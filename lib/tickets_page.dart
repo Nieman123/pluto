@@ -209,9 +209,9 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
       });
 
   Future<void> _cancelPlan(Map<String, dynamic> plan) async {
-    // 'paid' already excludes the plan fee.
-    final num credit = (plan['paid'] as num? ?? 0) +
-        (plan['creditApplied'] as num? ?? 0);
+    // refundOnCancel already excludes the plan fee; older servers send only 'paid'.
+    final num refund = plan['refundOnCancel'] as num? ?? plan['paid'] as num? ?? 0;
+    final num credit = plan['creditApplied'] as num? ?? 0;
     final bool? confirmed = await showDialog<bool>(
         context: context,
         builder: (BuildContext context) => Theme(
@@ -220,7 +220,8 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
               title: const Text('Cancel payment plan?'),
               content: Text(
                   'Your spot for ${plan['eventTitle']} goes back on sale. '
-                  '${credit > 0 ? '${planMoney(credit)} becomes ticket credit on your account, good for 12 months on any Pluto event. ' : ''}'
+                  '${refund > 0 ? '${planMoney(refund)} is refunded to your card. ' : ''}'
+                  '${credit > 0 ? 'The ${planMoney(credit)} of ticket credit you used goes back on your account. ' : ''}'
                   'The ${planMoney(plan['feeAmount'])} plan fee isn’t refundable.'),
               actions: <Widget>[
                 TextButton(
@@ -238,7 +239,7 @@ class _TicketsPageState extends State<TicketsPage> with WidgetsBindingObserver {
     await _run(() async {
       await _repository.request(
           'plan/cancel', <String, dynamic>{'planId': plan['planId']});
-      _notice = 'Your plan was cancelled. Any credit is now on your account.';
+      _notice = 'Your plan was cancelled. Your refund is on its way.';
       await _load();
     });
   }

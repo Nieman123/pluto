@@ -1,6 +1,6 @@
 import { action, api, dialog, esc, message, money } from './api.js';
 
-const statusLabels = { active: 'On track', 'past-due': 'Payment failed', 'paying-off': 'Paid off · issuing tickets', paid: 'Paid off', cancelled: 'Cancelled to credit', refunded: 'Refunded' };
+const statusLabels = { active: 'On track', 'past-due': 'Payment failed', 'paying-off': 'Paid off · issuing tickets', paid: 'Paid off', cancelled: 'Cancelled · refunded', refunded: 'Refunded' };
 
 /** Staff view of an event's payment plans with cancel, refund and extend actions. */
 export async function adminPlans(root, eventId) {
@@ -8,8 +8,8 @@ export async function adminPlans(root, eventId) {
   const { summary, plans } = data;
   if (!plans.length) { root.hidden = true; document.querySelector('a[href="#event-plans"]')?.setAttribute('hidden', ''); return; }
   root.hidden = false; document.querySelector('a[href="#event-plans"]')?.removeAttribute('hidden');
-  root.innerHTML = `<h2>Payment plans</h2><div class="ticket-stat-grid">${[['Active plans', summary.active], ['Past due', summary.pastDue], ['Paused', summary.paused || 0], ['Tickets on plans', summary.tickets], ['Collected so far', money(summary.collected)], ['Still scheduled', money(summary.scheduled)]].map(([label, value]) => `<div class="ticket-stat"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join('')}</div>
-  <p>Plan tickets hold inventory and count toward sales once the plan is paid off. A plan that stays unpaid 10 days after a failed payment is cancelled automatically: its spot goes back on sale and what the buyer paid, minus the plan fee, becomes 12-month ticket credit.</p>
+  root.innerHTML = `<h2>Payment plans</h2><div class="ticket-stat-grid">${[['Active plans', summary.active], ['Past due', summary.pastDue], ['Paused', summary.paused || 0], ['Tickets on plans', summary.tickets], ['Collected so far', money(summary.collected)], ['Still scheduled', money(summary.scheduled)], ['Keep liquid for refunds', money((summary.refundable || 0) + (summary.refundsPending || 0))], ['Plan fees kept', money(summary.feesKept || 0)]].map(([label, value]) => `<div class="ticket-stat"><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join('')}</div>
+  <p>Plan tickets hold inventory and count toward sales once the plan is paid off. A plan that stays unpaid 10 days after a failed payment is cancelled automatically: its spot goes back on sale and what the buyer paid toward tickets is refunded to their card. The plan fee is kept. <strong>Keep liquid for refunds</strong> is the card money on open plans that would go back if they all cancelled${summary.refundsPending ? `, including ${money(summary.refundsPending)} in cancellation refunds still going through` : ''}.</p>
   ${data.eventCancelled && summary.active ? `<div class="plan-cancelled-notice" role="status"><p><strong>This event is cancelled.</strong> Automatic plan charges have stopped. Refund every plan in full, plan fees included, or handle plans one by one below.</p><button type="button" class="button button-primary plan-refund-all">Refund all ${esc(summary.active)} plan${summary.active === 1 ? '' : 's'}</button></div>` : ''}
   <div class="ticket-toolbar"><label>Show<select class="plan-filter"><option value="live">Active and past due</option><option value="past-due">Past due only</option><option value="paused">Paused</option><option value="all">All plans</option></select></label><button type="button" class="button button-quiet plan-refresh">Refresh plans</button></div><div class="plan-rows" tabindex="0" role="region" aria-label="Payment plans"></div>`;
   const filter = root.querySelector('.plan-filter');
@@ -24,16 +24,15 @@ export async function adminPlans(root, eventId) {
       ${['cancelled', 'refunded'].includes(p.status) && p.cancelReason ? `<p>Why it ended: ${esc(p.cancelReason)}</p>` : ''}
       ${p.agreedAt ? `<p>Agreed to plan terms ${esc(new Date(p.agreedAt).toLocaleString())}${p.termsVersion ? ` (terms ${esc(p.termsVersion)})` : ''}</p>` : ''}
       ${p.reviewReason ? `<p class="plan-row-alert">${esc(p.reviewReason)}</p>` : ''}</div>
-      <div class="ticket-toolbar">${p.status === 'past-due' && !p.paused ? `<button class="button button-quiet" type="button" data-plan="extend" data-id="${esc(p.planId)}">Give more time</button>` : ''}${['active', 'past-due'].includes(p.status) ? `<button class="button button-quiet" type="button" data-plan="${p.paused ? 'resume' : 'pause'}" data-id="${esc(p.planId)}">${p.paused ? 'Resume plan' : 'Pause plan'}</button>` : ''}${['active', 'past-due'].includes(p.status) ? `<button class="button button-quiet" type="button" data-plan="cancel" data-id="${esc(p.planId)}">Cancel to credit</button><button class="button button-quiet" type="button" data-plan="refund" data-id="${esc(p.planId)}">Cancel & refund</button>` : ''}</div></article>`).join('') : '<p>No plans match this view.</p>';
+      <div class="ticket-toolbar">${p.status === 'past-due' && !p.paused ? `<button class="button button-quiet" type="button" data-plan="extend" data-id="${esc(p.planId)}">Give more time</button>` : ''}${['active', 'past-due'].includes(p.status) ? `<button class="button button-quiet" type="button" data-plan="${p.paused ? 'resume' : 'pause'}" data-id="${esc(p.planId)}">${p.paused ? 'Resume plan' : 'Pause plan'}</button>` : ''}${['active', 'past-due'].includes(p.status) ? `<button class="button button-quiet" type="button" data-plan="cancel" data-id="${esc(p.planId)}">Cancel plan</button><button class="button button-quiet" type="button" data-plan="refund" data-id="${esc(p.planId)}">Cancel & refund</button>` : ''}</div></article>`).join('') : '<p>No plans match this view.</p>';
     root.querySelectorAll('[data-plan]').forEach(button => button.onclick = () => openAction(plans.find(p => p.planId === button.dataset.id), button.dataset.plan));
   };
   const openAction = (plan, kind) => {
-    const credit = plan.paid + plan.creditApplied; // paid already excludes the plan fee
     const copy = {
       pause: ['Pause plan', `Stops automatic charges, reminders and the cancellation countdown for ${plan.name}. Their spot stays held and they keep festival access. When you resume, unpaid dates move later by however long the plan was paused (never past the final due date).`, '<label>Reason (kept in the audit log)<textarea name="note" maxlength="500" required></textarea></label>', 'Pause plan'],
       resume: ['Resume plan', `Restarts automatic charges for ${plan.name}. Unpaid dates move later by the length of the pause.`, '', 'Resume plan'],
       extend: ['Give more time', `Push back the automatic cancellation for ${plan.name}. The card is tried again one day before the new deadline, and they can pay or change their card in the app any time before then.`, '<label>Extra days (1–30)<input name="days" type="number" min="1" max="30" value="7" required></label>', 'Extend grace period'],
-      cancel: ['Cancel plan to credit', `Releases ${plan.tickets.length} ticket${plan.tickets.length === 1 ? '' : 's'} back on sale and gives ${plan.name} ${money(Math.max(credit, 0))} in ticket credit (12 months). The plan fee is kept. They get an email.`, '<label>Reason (kept in the audit log)<textarea name="note" maxlength="500" required></textarea></label>', 'Cancel to credit'],
+      cancel: ['Cancel plan', `Releases ${plan.tickets.length} ticket${plan.tickets.length === 1 ? '' : 's'} back on sale and refunds ${plan.name} ${money(plan.refundOnCancel || 0)} to their card. The plan fee is kept.${plan.creditApplied ? ` The ${money(plan.creditApplied)} of ticket credit they used is restored.` : ''} They get an email.`, '<label>Reason (kept in the audit log)<textarea name="note" maxlength="500" required></textarea></label>', 'Cancel plan'],
       refund: ['Cancel and refund', `Releases the tickets and refunds every card payment on this plan, including the plan fee, to the original card. Any ticket credit they applied is restored. They get an email.`, '<label>Reason (kept in the audit log)<textarea name="note" maxlength="500" required></textarea></label>', 'Cancel and refund'],
     }[kind];
     const content = dialog(`<h2>${esc(copy[0])}</h2><p>${esc(plan.name)} · ${esc(plan.email)}</p><p>${esc(copy[1])}</p><form id="plan-action-form">${copy[2]}<p class="rsvp-error" role="alert"></p><button class="button button-primary" type="submit">${esc(copy[3])}</button></form>`);
@@ -43,7 +42,7 @@ export async function adminPlans(root, eventId) {
         await api(`staff/plan/${kind}`, { planId: plan.planId, note: form.get('note') || '', days: Number(form.get('days') || 0) });
       } catch (error) { content.querySelector('.rsvp-error').textContent = error.message; return; }
       document.querySelector('#ticketing-dialog').close();
-      message(kind === 'pause' ? 'Plan paused.' : kind === 'resume' ? 'Plan resumed.' : kind === 'extend' ? 'Grace period extended.' : kind === 'cancel' ? 'Plan cancelled. Credit issued.' : 'Plan cancelled. Refunds are processing.');
+      message(kind === 'pause' ? 'Plan paused.' : kind === 'resume' ? 'Plan resumed.' : kind === 'extend' ? 'Grace period extended.' : kind === 'cancel' ? 'Plan cancelled. Refund is processing.' : 'Plan cancelled. Refunds are processing.');
       await adminPlans(root, eventId);
     }); };
   };

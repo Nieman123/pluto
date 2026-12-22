@@ -206,7 +206,7 @@ class PaymentPlanCard extends StatelessWidget {
         child: Text(
           'A payment didn’t go through. ${_sentence(plan['lastFailure'])}'
           'We’ll retry automatically, or pay now to stay on track. '
-          '${(plan['graceEndsLabel'] as String? ?? '').isNotEmpty ? 'If it’s still unpaid on ${plan['graceEndsLabel']}, the plan is cancelled and what you’ve paid becomes ticket credit.' : ''}',
+          '${(plan['graceEndsLabel'] as String? ?? '').isNotEmpty ? 'If it’s still unpaid on ${plan['graceEndsLabel']}, the plan is cancelled and what you’ve paid toward tickets is refunded to your card.' : ''}',
           style: const TextStyle(color: _warning, height: 1.55, fontSize: 13.5),
         ),
       );

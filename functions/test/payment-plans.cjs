@@ -85,6 +85,10 @@ test('a payment plan holds tickets, charges on schedule and issues tickets only 
     const started2 = await h.service.planView(started.planId, actor);
     assert.equal(started2.outstanding, 15000); assert.equal(started2.card.last4, '4242');
     await assert.rejects(h.service.planView(started.planId, { ...actor, uid: 'someone-else' }), /not found/);
+    let staffView = await h.service.staffPlans(eid, h.staff);
+    assert.equal(staffView.summary.refundable, 5000, 'cash to keep liquid: card money toward tickets on open plans');
+    assert.equal(staffView.summary.feesKept, 1000); assert.equal(staffView.summary.refundsPending, 0);
+    assert.equal(staffView.plans[0].refundOnCancel, 5000);
 
     for (let n = 0; n < plan.schedule.length; n++) {
       await makeDue(h, started.planId);
@@ -111,7 +115,7 @@ test('a payment plan holds tickets, charges on schedule and issues tickets only 
   } finally { await cleanupPlans(h, actor.uid); await h.cleanup(); }
 });
 
-test('a failed installment retries, then cancels into 12-month ticket credit that applies at checkout', async () => {
+test('a failed installment retries, then cancels with a card refund of ticket payments (fee kept); credit still applies at checkout', async () => {
   const h = harness(), stripe = stripeExtras(h), actor = buyer(h);
   try {
     const eid = await planEvent(h);
@@ -144,9 +148,21 @@ test('a failed installment retries, then cancels into 12-month ticket credit tha
     assert.equal(plan.status, 'cancelled');
     const p = await pools(h, eid);
     assert.equal(p.friday.held, 0); assert.equal(p.friday.planned, 0, 'tickets go back on sale');
-    const credit = await h.service.credits(actor);
-    assert.equal(credit.available, 5000, 'the deposit (not the plan fee) becomes credit');
-    assert.ok(credit.credits[0].expiresAt > Date.now() + 364 * day);
+    const refunds = [...h.refunds.values()].filter(r => r.metadata?.pluto_plan_id === started.planId);
+    assert.deepEqual(refunds.map(r => r.amount), [5000], 'the deposit (not the plan fee) is refunded to the card');
+    assert.equal(plan.refundPending, false); assert.equal(plan.refundDue, 5000);
+    assert.equal(plan.payments[0].refunded, 5000);
+    assert.equal((await h.service.credits(actor)).available, 0, 'no credit is issued for card payments');
+    const cancelEmail = (await h.db.collection('ticketingEmailJobs').where('planId', '==', started.planId).get()).docs.map(d => d.data()).find(j => j.type === 'plan-cancelled');
+    assert.match(cancelEmail.emailPayload.text, /refunding the \$50\.00/); assert.match(cancelEmail.emailPayload.text, /Plan fee kept: \$10\.00/);
+    // Repeating the refund step never refunds twice.
+    await h.service.plan(started.planId).update({ refundPending: true });
+    await h.service.refundCancelledPlan(started.planId);
+    assert.equal([...h.refunds.values()].filter(r => r.metadata?.pluto_plan_id === started.planId).length, 1);
+
+    // Ticket credit (e.g. staff-issued) still applies automatically: a 1-ticket order ($100) with $50 credit charges $50 today.
+    await h.db.collection('ticketingCredits').doc(`goodwill_${h.prefix}`).set({ ownerUid: actor.uid, email: actor.email, name: 'Plan Buyer', amount: 5000, remaining: 5000, held: 0,
+      expiresAt: Date.now() + 300 * day, createdAt: Date.now(), livemode: false, uses: [] });
 
     // Credit is applied automatically: a 1-ticket order ($100) with $50 credit charges $50 today.
     const quote = await h.service.quote({ eventId: eid, items: [{ offerId: 'weekend', quantity: 1 }] }, actor);
@@ -190,7 +206,7 @@ test('extra time from staff, or a resume, is not undone by the next failed retry
   } finally { await cleanupPlans(h, actor.uid); await h.cleanup(); }
 });
 
-test('credit that covers the whole order issues tickets with no card payment; buyers can cancel to credit', async () => {
+test('credit that covers the whole order issues tickets with no card payment; a buyer cancel refunds the card and restores credit', async () => {
   const h = harness(); stripeExtras(h); const actor = buyer(h);
   try {
     const eid = await planEvent(h);
@@ -201,7 +217,7 @@ test('credit that covers the whole order issues tickets with no card payment; bu
     assert.equal((await h.service.credits(actor)).available, 14000);
     assert.equal((await h.db.collection('ticketingTickets').where('ownerUid', '==', actor.uid).get()).size, 1);
 
-    // A plan using credit for part of the deposit, then cancelled by the buyer, returns everything paid as credit.
+    // A plan using credit for part of the deposit, then cancelled by the buyer: card payments are refunded, the credit used comes back.
     const started = await h.service.planCheckout({ eventId: eid, accessKey: h.newKey(), name: 'Plan Buyer', cadence: 'monthly', agreed: true, items: [{ offerId: 'weekend', quantity: 2 }] }, actor);
     assert.equal(started.creditApplied, 14000);
     await payDeposit(h, started.planId);
@@ -210,11 +226,12 @@ test('credit that covers the whole order issues tickets with no card payment; bu
     assert.equal(closedPage.status, 'active');
     assert.equal((await h.db.collection('ticketingPlans').doc(started.planId).get()).data().status, 'active');
     const cancelled = await h.service.cancelByBuyer(started.planId, actor);
-    assert.equal(cancelled.status, 'cancelled'); assert.equal(cancelled.credit, 19000);
-    assert.equal((await h.service.credits(actor)).available, 19000);
+    assert.equal(cancelled.status, 'cancelled'); assert.equal(cancelled.credit, 14000); assert.equal(cancelled.refund, 5000);
+    assert.deepEqual([...h.refunds.values()].filter(r => r.metadata?.pluto_plan_id === started.planId).map(r => r.amount), [5000]);
+    assert.equal((await h.service.credits(actor)).available, 14000);
     // Expired credit is ignored.
     await h.db.collection('ticketingCredits').doc(`test_${h.prefix}`).update({ expiresAt: Date.now() - 1 });
-    assert.equal((await h.service.credits(actor)).available, 19000);
+    assert.equal((await h.service.credits(actor)).available, 14000);
   } finally { await cleanupPlans(h, actor.uid); await h.cleanup(); }
 });
 
@@ -251,7 +268,7 @@ test('plans store proof of agreement, pause and resume, and stop charging when t
       actor, { ip: '203.0.113.9', forwardedFor: '198.51.100.7, 203.0.113.9', userAgent: 'TestBrowser/1.0' });
     let plan = (await h.service.plan(started.planId).get()).data();
     assert.equal(plan.consent.ip, '203.0.113.9'); assert.equal(plan.consent.forwardedFor, '198.51.100.7, 203.0.113.9'); assert.equal(plan.consent.userAgent, 'TestBrowser/1.0');
-    assert.equal(plan.consent.termsVersion, '2026-12-21'); assert.equal(plan.consent.platform, 'web');
+    assert.equal(plan.consent.termsVersion, '2026-12-22'); assert.equal(plan.consent.platform, 'web');
     assert.deepEqual(plan.consent.scheduleShown, plan.schedule.map(e => ({ dueAt: e.dueAt, amount: e.amount })), 'the exact schedule shown is kept');
     assert.ok(Math.abs(plan.consent.agreedAt - Date.now()) < 60000);
     await payDeposit(h, started.planId);
