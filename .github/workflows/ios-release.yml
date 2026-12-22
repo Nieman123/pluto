@@ -28,7 +28,7 @@ concurrency:
 jobs:
   release:
     if: ${{ github.ref == 'refs/heads/main' }}
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 60
     environment:
       name: ${{ inputs.environment }}
@@ -63,7 +63,7 @@ jobs:
           python3 -m unittest discover -s scripts/ios -p 'test_*.py'
       - name: Select App Store supported Xcode and SDK
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+          sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           python3 scripts/ios/release-signing.py toolchain

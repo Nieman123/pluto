@@ -74,6 +74,10 @@
 	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan tickets for event admission and Pluto event QR codes to collect points.</string>
+	<!-- The app only asks for location while in use. Apple requires this second
+	     key because the location plugin also contains the "always" API. -->
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Show where you are on the festival site map. Your location stays on your device.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Show where you are on the festival site map. Your location stays on your device.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
