@@ -62,7 +62,7 @@ function content(input: TicketingEmailInput) {
       preview: `Your deposit for ${title} is in. We'll charge the rest on schedule.`,
       paragraphs: ['Thanks! Your deposit is in and your tickets are held for you. We will charge your saved card on each date below and email you three days before every payment.', 'Your tickets and QR codes appear in the Pluto app as soon as the last payment clears.'],
       button: 'View my payment plan', help: 'You can pay early, pay off the balance or change your card at any time from My tickets.', note, noteLabel: true,
-      notice: 'Payment plans are layaway, not a loan: no interest and no credit check. The plan fee is non-refundable. If a payment is not made within 10 days of a failed charge, the order is cancelled and what you paid toward tickets becomes Pluto ticket credit for 12 months.',
+      notice: 'Payment plans are layaway, not a loan: no interest and no credit check. The plan fee is non-refundable. If a payment is not made within 10 days of a failed charge, the order is cancelled and what you paid toward tickets is refunded to your card.',
     };
     case 'plan-payment': return {
       subject: `${title} payment received`, label: 'PAYMENT RECEIVED', heading: 'Payment received.',
@@ -83,21 +83,21 @@ function content(input: TicketingEmailInput) {
       preview: `We couldn't charge your card for ${title}. Update it to keep your tickets.`,
       paragraphs: ["We couldn't charge your saved card for your payment plan. We'll try again automatically, but the quickest fix is to update your card or pay now."],
       button: 'Fix my payment', help: 'Your tickets stay on hold during the grace period.', note, noteLabel: true,
-      notice: 'If you no longer want the tickets, you can cancel the plan from My tickets and what you paid toward tickets becomes Pluto ticket credit.',
+      notice: 'If you no longer want the tickets, you can cancel the plan from My tickets and what you paid toward tickets is refunded to your card. The plan fee is non-refundable.',
     };
     case 'plan-final-notice': return {
       subject: `Final notice: your ${title} tickets`, label: 'FINAL NOTICE', heading: 'Last chance to keep your tickets.',
       preview: `Your ${title} payment plan is past due. Pay now to keep your tickets.`,
       paragraphs: ['Your payment plan is still past due after our automatic retries. Please update your card or pay now to keep your tickets.'],
       button: 'Pay now', help: '', note, noteLabel: true,
-      notice: 'After the grace period your order is cancelled and the tickets go back on sale. What you paid toward tickets becomes Pluto ticket credit for 12 months.',
+      notice: 'After the grace period your order is cancelled and the tickets go back on sale. What you paid toward tickets is refunded to your card; the plan fee is non-refundable.',
     };
     case 'plan-cancelled': return {
       subject: `Your ${title} payment plan was cancelled`, label: 'PLAN CANCELLED', heading: 'Your payment plan was cancelled.',
-      preview: amount ? `${money(amount, order.currency)} is now Pluto ticket credit on your account.` : `Your ${title} payment plan was cancelled.`,
-      paragraphs: ['Your payment plan has been cancelled and the held tickets were released.', ...(amount ? ['The good news: the money you paid toward tickets is not lost. It is now Pluto ticket credit, and it is applied automatically at checkout when you are signed in.'] : [])],
-      button: 'View my credit', help: 'Use your credit for this event while tickets remain, or for any Pluto event in the next 12 months.', note, noteLabel: true,
-      notice: 'Ticket credit is separate from Pluto Points and cannot be exchanged for cash. The payment plan fee is non-refundable.',
+      preview: amount ? `We're refunding ${money(amount, order.currency)} to your card.` : `Your ${title} payment plan was cancelled.`,
+      paragraphs: ['Your payment plan has been cancelled and the held tickets were released.', ...(amount ? [`We're refunding the ${money(amount, order.currency)} you paid toward tickets to the card you paid with. Refunds usually appear within 5 to 10 business days.`] : [])],
+      button: 'View my tickets', help: 'If tickets are still available, you can buy them again any time.', note, noteLabel: true,
+      notice: 'The payment plan fee is non-refundable. Any Pluto ticket credit you used on this plan goes back on your account.',
     };
     case 'plan-card-expiring': return {
       subject: `Update your card for your ${title} payment plan`, label: 'CARD EXPIRING', heading: 'Your card expires before your plan ends.',

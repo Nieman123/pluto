@@ -14,7 +14,7 @@ export function planPushMessage(type: string, context: { eventTitle: string; amo
     case 'plan-reminder': return message('Payment coming up', `Your next ${title} payment${context.amount ? ` of ${money(context.amount)}` : ''} is in a few days.`);
     case 'plan-failed': return message('Payment didn’t go through', `Update your card or pay now to keep your ${title} tickets.`);
     case 'plan-final-notice': return message('Last chance to keep your tickets', `Your ${title} payment plan is past due. Pay now to keep your tickets.`);
-    case 'plan-cancelled': return message('Payment plan cancelled', context.amount ? `${money(context.amount)} is now Pluto ticket credit on your account.` : `Your ${title} payment plan was cancelled.`);
+    case 'plan-cancelled': return message('Payment plan cancelled', context.amount ? `We're refunding ${money(context.amount)} to your card.` : `Your ${title} payment plan was cancelled.`);
     case 'plan-card-expiring': return message('Your card expires soon', `Update the card on your ${title} payment plan before your next payments.`);
     case 'refund-plan': return message('Refund on its way', `Your ${title} payment plan refund was processed.`);
     case 'credit-expiring': return message('Your ticket credit expires soon', `You have ${money(context.amount || 0)} in Pluto ticket credit. Use it on any Pluto event.`);
@@ -32,7 +32,7 @@ export async function pushForEmailJob(db: Firestore, job: any, send: PushSender 
     if (!plan) return 0;
     uid = plan.ownerUid; eventTitle = plan.eventTitle;
     if (type === 'plan-reminder' && amount === undefined) amount = plan.schedule?.find((e: any) => e.paid < e.amount)?.amount;
-    if (type === 'plan-cancelled' && amount === undefined && plan.creditId) amount = (await db.collection('ticketingCredits').doc(plan.creditId).get()).data()?.amount;
+    if (type === 'plan-cancelled' && amount === undefined) amount = plan.refundDue || 0;
   } else if (job.creditId) {
     const credit = (await db.collection('ticketingCredits').doc(job.creditId).get()).data();
     if (!credit) return 0;
