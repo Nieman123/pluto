@@ -49,7 +49,7 @@ test('workflow verifies ancestry before executing the selected revision and scop
   assert.ok(workflow.indexOf('git merge-base --is-ancestor') < workflow.indexOf('git checkout --detach'));
   assert.ok(workflow.indexOf('git checkout --detach') < workflow.indexOf('npm ci'));
   assert.match(workflow, /name: \$\{\{ inputs.environment \}\}/);
-  assert.match(workflow, /Xcode_26\.3/);
+  assert.match(workflow, /Xcode_27\.2/);
   assert.match(workflow, /if: \$\{\{ always\(\) \}\}[\s\S]*release-signing.py cleanup/);
   assert.doesNotMatch(workflow, /workflow_run:|pull_request:|appStoreVersionSubmissions|submit.*review/i);
   const validation = await readFile('.github/workflows/validate.yml', 'utf8');

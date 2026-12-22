@@ -29,7 +29,7 @@ concurrency:
 jobs:
   compilation:
     name: ${{ matrix.flavor }} iOS simulator
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -48,7 +48,7 @@ jobs:
           cache: true
       - name: Validate public iOS configuration and native project
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+          sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
           xcodebuild -version
           python3 scripts/ios/release-signing.py toolchain
           xcodebuild -list -project ios/Runner.xcodeproj
