@@ -113,6 +113,20 @@ def save_state(work, state):
     file.chmod(0o600)
 
 
+def read_p12_certificate(p12):
+    # OpenSSL 1.1 (Git for Windows, macOS 15 runners) encrypts P12 certificates
+    # with RC2. OpenSSL 3 and newer (Xcode 27 runners) read that only with their
+    # legacy provider, and OpenSSL 1.1 does not know the -legacy option.
+    args = ('pkcs12', '-in', str(p12), '-clcerts', '-nokeys', '-passin', 'env:IOS_DISTRIBUTION_P12_PASSWORD')
+    for command in (('openssl', *args), ('openssl', *args, '-legacy'),
+                    ('/opt/homebrew/opt/openssl@3/bin/openssl', *args, '-legacy')):
+        try:
+            return run(*command, binary=True)
+        except (ValueError, FileNotFoundError):
+            continue
+    raise ValueError('OpenSSL could not read the distribution P12. Check IOS_DISTRIBUTION_P12_BASE64 and IOS_DISTRIBUTION_P12_PASSWORD.')
+
+
 def prepare():
     selected = settings()
     if not os.environ.get('IOS_DISTRIBUTION_P12_PASSWORD'):
@@ -125,7 +139,7 @@ def prepare():
     write_private(p12, decode_secret('IOS_DISTRIBUTION_P12_BASE64'))
     write_private(profile, decode_secret('IOS_PROVISIONING_PROFILE_BASE64'))
     decoded = plistlib.loads(run('security', 'cms', '-D', '-i', str(profile), binary=True))
-    pem = run('openssl', 'pkcs12', '-in', str(p12), '-clcerts', '-nokeys', '-passin', 'env:IOS_DISTRIBUTION_P12_PASSWORD', binary=True)
+    pem = read_p12_certificate(p12)
     certificate_file = work / 'distribution.pem'
     write_private(certificate_file, pem)
     certificate = run('openssl', 'x509', '-in', str(certificate_file), '-outform', 'DER', binary=True)

@@ -182,6 +182,27 @@ class ReleaseSigningTests(unittest.TestCase):
             self.assertNotIn('sensitive diagnostic', str(error.exception))
             self.assertNotIn('password fixture', str(error.exception))
 
+    def test_reads_p12_with_old_and_new_encryption_and_rejects_a_wrong_password(self):
+        password = {**os.environ, 'IOS_DISTRIBUTION_P12_PASSWORD': 'test-only-p12-password'}
+        with tempfile.TemporaryDirectory() as temp:
+            key, certificate = str(Path(temp) / 'key.pem'), str(Path(temp) / 'cert.pem')
+            subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', certificate,
+                            '-days', '1', '-subj', '/CN=Synthetic signing test'], check=True, capture_output=True)
+            export = ['pkcs12', '-export', '-inkey', key, '-in', certificate, '-passout', 'env:IOS_DISTRIBUTION_P12_PASSWORD', '-out']
+            modern, legacy = Path(temp) / 'modern.p12', Path(temp) / 'legacy.p12'
+            subprocess.run(['openssl', *export, str(modern)], env=password, check=True, capture_output=True)
+            # RC2 is the OpenSSL 1.1 default; newer versions write it with -legacy.
+            rc2 = ['-certpbe', 'PBE-SHA1-RC2-40', '-keypbe', 'PBE-SHA1-3DES', '-macalg', 'sha1']
+            made = [subprocess.run([*tool, *export, str(legacy), *rc2, *extra], env=password, capture_output=True).returncode == 0
+                    for tool, extra in ((['openssl'], []), (['openssl'], ['-legacy'])) if not legacy.exists() or not legacy.stat().st_size]
+            self.assertTrue(any(made), 'could not create the RC2 fixture')
+            with patch.dict(os.environ, password):
+                for p12 in (modern, legacy):
+                    self.assertIn(b'BEGIN CERTIFICATE', signing.read_p12_certificate(p12))
+            with patch.dict(os.environ, {'IOS_DISTRIBUTION_P12_PASSWORD': 'wrong password'}):
+                with self.assertRaisesRegex(ValueError, 'IOS_DISTRIBUTION_P12_PASSWORD'):
+                    signing.read_p12_certificate(legacy)
+
     @unittest.skipUnless(sys.platform == 'darwin', 'Requires real macOS signed code and codesign.')
     def test_real_macos_certificate_extraction_with_custom_prefix(self):
         # The selected Xcode bundle is already distribution-signed by Apple;
