@@ -296,7 +296,9 @@ class _MyAppState extends State<MyApp> {
           return _buildDeferredPage(
             loadLibrary: sign_up_page.loadLibrary,
             builder: (BuildContext context) => sign_up_page.SignUpPage(
-                returnTo: state.uri.queryParameters['returnTo']),
+                returnTo: state.uri.queryParameters['returnTo'],
+                initialEmail:
+                    state.extra is String ? state.extra! as String : ''),
           );
         },
       ),

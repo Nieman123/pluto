@@ -3,6 +3,7 @@ const { randomUUID } = require('node:crypto');
 const { createRequire } = require('node:module');
 const { resolve } = require('node:path');
 const { chromium } = require('playwright');
+const fillSignIn = require('../ci/app-sign-in.cjs');
 const { default: AxeBuilder } = require('@axe-core/playwright');
 const fill = require('../ci/flutter-input.cjs');
 const backend = createRequire(resolve(__dirname, '../../functions/package.json'));
@@ -23,9 +24,9 @@ const feedback = (page, text) => {
 async function semantics(page) {
   await page.locator('flt-semantics-placeholder').evaluate(el => el.click(), { timeout: 15000 }).catch(() => {});
 }
-async function codes(page, email) {
+async function codes(page, email, type = 'VERIFY_EMAIL') {
   const response = await page.request.get(`${emulator}/emulator/v1/projects/demo-pluto-ticketing/oobCodes`);
-  return (await response.json()).oobCodes.filter(c => c.email === email && c.requestType === 'VERIFY_EMAIL');
+  return (await response.json()).oobCodes.filter(c => c.email === email && c.requestType === type);
 }
 async function received(page, email, count) {
   let result;
@@ -58,13 +59,16 @@ async function fullSignup(page, email) {
   try {
     const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 900 } });
     active = await context.newPage();
-    stage = 'email/password signup in sign-on';
+    stage = 'sign-on hands a new account to signup';
     const email = `verify-sign-on-${randomUUID()}@preview.invalid`; emails.push(email);
     await active.goto(`${base}/app/sign-on`); await semantics(active);
-    await active.getByRole('textbox', { name: /Email/ }).fill(email);
+    await fill(active, 'Email', email);
     await active.getByRole('button', { name: 'Create account', exact: true }).click();
-    await active.getByRole('textbox', { name: /Password/i }).fill(password);
-    await active.getByRole('button', { name: 'Create Account', exact: true }).last().click();
+    await active.waitForURL(`${base}/app/sign-up`);
+    // The typed email carries over, so only the name and password are left.
+    await fill(active, 'Name', 'Verification Tester');
+    await fill(active, 'Password', password); await fill(active, 'Confirm password', password);
+    await active.getByRole('button', { name: 'Create Account', exact: true }).last().dispatchEvent('click');
     // Keep a duplicate announcement present to reproduce Flutter's live-region
     // race deterministically; it must not substitute for the visible message.
     await active.evaluate(() => {
@@ -133,7 +137,41 @@ async function fullSignup(page, email) {
     await feedback(active, /Verification email sent/).waitFor(); await received(active, failureEmail, 1);
     assert.equal((await auth.getUserByEmail(failureEmail)).uid, created.uid, 'retry uses the existing account');
     await failureContext.close();
-    console.log('Account verification browser checks passed: both signup paths send automatically, existing-account profile resend/error/retry, actual email code verification, refresh/reload, mobile layout/accessibility, compact mobile signup with slower rendering and failed email preserves successful signup.');
+    stage = 'failed sign-in and password reset';
+    const resetContext = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
+    active = await resetContext.newPage();
+    const newPassword = 'Local-reset-2026!';
+    await active.goto(`${base}/app/sign-on`); await semantics(active);
+    await fillSignIn(active, failureEmail, 'not-the-password');
+    await active.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await feedback(active, /That email and password don’t match/).waitFor();
+    assert.equal(new URL(active.url()).pathname, '/app/sign-on');
+    await active.screenshot({ path: 'tmp/sign-in-rejected-mobile.png' });
+    await active.getByRole('button', { name: 'Forgot password?', exact: true }).click();
+    await active.getByRole('button', { name: 'Send reset link', exact: true }).click();
+    await feedback(active, /Check your email/).waitFor();
+    const resetCodes = await codes(active, failureEmail, 'PASSWORD_RESET');
+    assert.equal(resetCodes.length, 1, 'one reset email is requested');
+    assert.equal(new URL(resetCodes[0].oobLink).searchParams.get('continueUrl'), `${base}/app/sign-on`);
+    const reset = await active.request.post(`${emulator}/identitytoolkit.googleapis.com/v1/accounts:resetPassword?key=demo-key`, { data: { oobCode: resetCodes[0].oobCode, newPassword } });
+    assert.equal(reset.status(), 200, 'Firebase accepts the emailed reset code');
+    await active.getByRole('button', { name: 'Back to sign in', exact: true }).click();
+    await fillSignIn(active, failureEmail, newPassword);
+    await active.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await active.waitForURL(`${base}/app/`);
+    await resetContext.close();
+    stage = 'reset never reveals which emails have accounts';
+    const unknownContext = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
+    active = await unknownContext.newPage();
+    await active.goto(`${base}/app/sign-on`); await semantics(active);
+    await active.getByRole('button', { name: 'Forgot password?', exact: true }).click();
+    // Both steps have an Email field; wait so this never types into the old one.
+    await active.getByRole('button', { name: 'Send reset link', exact: true }).waitFor();
+    await fill(active, 'Email', `nobody-${randomUUID()}@preview.invalid`);
+    await active.getByRole('button', { name: 'Send reset link', exact: true }).click();
+    await feedback(active, /Check your email/).waitFor();
+    await unknownContext.close();
+    console.log('Account verification browser checks passed: signup sends automatically, including from sign-in, clear rejected sign-in, password reset by email, no account disclosure, existing-account profile resend/error/retry, actual email code verification, refresh/reload, mobile layout/accessibility, compact mobile signup with slower rendering and failed email preserves successful signup.');
   } catch (error) {
     console.error(`Account verification failure at ${stage}:`, error);
     await active?.screenshot({ path: 'tmp/account-verification-failure.png', fullPage: true }).catch(() => {});

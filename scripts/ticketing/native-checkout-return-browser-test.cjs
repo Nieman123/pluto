@@ -3,6 +3,7 @@ const { randomUUID, createHash } = require('node:crypto');
 const { createRequire } = require('node:module');
 const { resolve } = require('node:path');
 const { chromium } = require('playwright');
+const fillSignIn = require('../ci/app-sign-in.cjs');
 assert.equal(process.env.GCLOUD_PROJECT, 'demo-pluto-ticketing');
 assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8185');
 const backend = createRequire(resolve(__dirname, '../../functions/package.json'));
@@ -10,7 +11,10 @@ backend('firebase-admin/app').initializeApp({ projectId: 'demo-pluto-ticketing' 
 const db = backend('firebase-admin/firestore').getFirestore();
 const { Catalog } = require('../../functions/lib/ticketing/catalog');
 const { fixture } = require('../../functions/test/ticketing-fixture.cjs');
+process.env.FIREBASE_AUTH_EMULATOR_HOST ||= '127.0.0.1:9095';
+const auth = backend('firebase-admin/auth').getAuth();
 const base = 'http://127.0.0.1:4173', uid = `checkout-return-${randomUUID()}`;
+const planBuyer = { uid: `plan-${uid}`, email: `plan-${uid}@preview.invalid`, password: 'Local-plan-buyer-2026!', emailVerified: true, displayName: 'Plan Buyer' };
 const events = [];
 (async () => {
   let browser;
@@ -71,11 +75,53 @@ const events = [];
       }
       await context.close();
     }
+    // Someone signed out inside the app's browser signs in for a payment plan.
+    // The trip through sign-in must not turn the checkout into a website one.
+    const eventId = randomUUID(), draft = fixture(), day = 86400000;
+    const startAt = new Date(Date.now() + 150 * day).toISOString(), endAt = new Date(Date.now() + 152 * day).toISOString();
+    Object.assign(draft, { slug: `native-plan-${eventId}`, startAt, endAt, admissionStartsAt: startAt, offers: [draft.offers[0]] });
+    Object.assign(draft.offers[0], { validFrom: startAt, validUntil: endAt, salesEnd: endAt });
+    draft.paymentPlan = { enabled: true, depositAmount: 5000, feeAmount: 1000, maxTickets: 4, capacityPercent: 30, cadences: ['monthly'] };
+    await catalog.save(eventId, draft, 0, uid); await catalog.publish(eventId, 'publish', 1, uid);
+    events.push({ eventId, slug: draft.slug }); await auth.createUser(planBuyer);
+    for (const native of [true, false]) {
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 } }), page = await context.newPage();
+      const planId = createHash('sha256').update(`${native}-${eventId}`).digest('hex'); let submitted, authorization;
+      await context.addInitScript(() => {
+        window.Stripe = () => ({ createEmbeddedCheckoutPage: async options => { window.finishNativeCheckout = options.onComplete; return { mount() {}, destroy() {} }; } });
+      });
+      await page.route('**/tickets/api/plan/checkout', route => {
+        submitted = route.request().postDataJSON(); authorization = route.request().headers().authorization;
+        return route.fulfill({ json: { planId, status: 'open', clientSecret: 'fake_checkout_secret', publishableKey: 'pk_test_fixture', expiresAt: Date.now() + 1800000 } });
+      });
+      await page.goto(`${base}/events/${draft.slug}${native ? '?native_app=1' : ''}`);
+      await page.locator('[name=buyerName]').fill('Plan Buyer'); await page.locator('[name=email]').fill(planBuyer.email);
+      await page.locator('[data-ticket-quantity]').first().selectOption('2');
+      await page.locator('[name=payPlan][value=monthly]').check();
+      await page.getByRole('button', { name: 'Sign in to pay over time', exact: true }).click();
+      await page.waitForURL('**/app/sign-on?returnTo=*');
+      await page.locator('flt-semantics-placeholder').evaluate(el => el.click(), { timeout: 15000 }).catch(() => {});
+      await fillSignIn(page, planBuyer.email, planBuyer.password);
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+      await page.waitForURL(`${base}/events/${draft.slug}*`);
+      await page.getByRole('button', { name: 'Continue to deposit', exact: true }).waitFor();
+      assert.equal(await page.locator('[data-ticket-quantity]').first().inputValue(), '2', 'the cart survives sign-in');
+      assert.ok(await page.locator('[name=payPlan][value=monthly]').isChecked(), 'the plan choice survives sign-in');
+      assert.equal(new URL(page.url()).searchParams.get('native_app'), native ? '1' : null, 'only app checkouts keep the app marker');
+      await page.locator('[name=planAgree]').check();
+      await page.getByRole('button', { name: 'Continue to deposit', exact: true }).click();
+      await page.waitForFunction(() => !!window.finishNativeCheckout);
+      assert.equal(submitted.nativeApp, native ? true : undefined); assert.match(authorization, /^Bearer /);
+      await page.evaluate(() => window.finishNativeCheckout());
+      await page.waitForURL(native ? '**/tickets/checkout-return?plan=*' : '**/app/tickets?plan=*');
+      if (native) assert.equal(await page.locator('#native-checkout-return').getAttribute('href'), `events.pluto.app.staging://tickets?plan=${planId}`);
+      await context.close();
+    }
     const response = await browser.newPage();
     for (const query of ['order=invalid', `order=${'a'.repeat(64)}&order=${'b'.repeat(64)}`, '']) {
       assert.equal((await response.request.get(`${base}/tickets/checkout-return?${query}`)).status(), 400);
     }
-    console.log('Native paid, free, RSVP, approval, settled cancellation and web checkout return checks passed.');
+    console.log('Native paid, free, RSVP, approval, settled cancellation, payment plan sign-in and web checkout return checks passed.');
   } finally {
     await browser?.close();
     for (const event of events) {
@@ -84,5 +130,6 @@ const events = [];
       await db.collection('eventSlugs').doc(event.slug).delete();
     }
     await db.collection('adminUsers').doc(uid).delete();
+    await db.collection('userProfiles').doc(planBuyer.uid).delete(); await auth.deleteUser(planBuyer.uid).catch(() => {});
   }
 })().catch(error => { console.error(error); process.exit(1); });
