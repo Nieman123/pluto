@@ -12,10 +12,14 @@ The return page attempts to open the matching installed app:
 - Production: `events.pluto.app://tickets?order=<public-order-id>`
 - Staging: `events.pluto.app.staging://tickets?order=<public-order-id>`
 
+Payment plans use the same page and links with `plan=<public-plan-id>`. Signing in
+partway through a plan checkout returns to the event page with its cart and
+`native_app=1` restored, so that checkout also ends in the app.
+
 If the browser requires a tap, **Open my tickets in Pluto** repeats the handoff.
 **Continue in browser** is an explicit fallback. The native app opens its Tickets
 section and closes the iOS in-app browser. Android brings the existing app activity
-to the foreground. App scheme links accept only a public order ID; ticket access
+to the foreground. App scheme links accept only a public order or plan ID; ticket access
 continues to require the authenticated account or the existing secure recovery
 flow. No ticket credentials or order access keys travel through the handoff URL.
 

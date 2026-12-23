@@ -9,7 +9,17 @@ export function initCheckout() {
   const form = document.querySelector('#native-checkout-form'); if (!form) return;
   const config = JSON.parse(document.querySelector('#native-checkout-config').textContent), storageKey = `pluto-checkout-${config.eventId}`;
   const rsvp = ['rsvp', 'rsvp-approval'].includes(config.registrationMode);
-  const nativeApp = new URLSearchParams(location.search).get('native_app') === '1';
+  // Signing in for a plan leaves this page, so the cart and plan choice are kept and put back on return.
+  const signInCartKey = `pluto-sign-in-cart-${config.eventId}`;
+  const openedInApp = new URLSearchParams(location.search).get('native_app') === '1';
+  const signInCart = takeSignInCart();
+  // Sign-in returns to the bare event path. Restore the app marker, so checkout
+  // still ends in the app (also after a reload) instead of the web wallet.
+  if (signInCart?.nativeApp && !openedInApp) {
+    const query = new URLSearchParams(location.search); query.set('native_app', '1');
+    history.replaceState(history.state, '', `${location.pathname}?${query}${location.hash}`);
+  }
+  const nativeApp = openedInApp || signInCart?.nativeApp === true;
   const openTickets = orderId => { location.href = checkoutDestination(orderId, nativeApp); };
   const openPlan = plan => { location.href = plan.orderId && plan.status === 'paid' ? checkoutDestination(plan.orderId, nativeApp) : `${nativeApp ? '/tickets/checkout-return' : '/app/tickets'}?plan=${plan.planId}`; };
   if (nativeApp) form.querySelector('a[href="/app/tickets"]')?.setAttribute('href', `${config.nativeAppScheme}://tickets`);
@@ -21,18 +31,21 @@ export function initCheckout() {
   let nativePending = nativeContext;
   const contacts = { buyerName: form.elements.buyerName, email: form.elements.email };
   const filledFromAccount = new Map();
-  // Signing in leaves this page, so keep the cart and plan choice and put them back on return.
-  const signInCartKey = `pluto-sign-in-cart-${config.eventId}`;
   function signInForPlan() {
     const plan = form.querySelector('[name=payPlan]:checked')?.value || 'full';
-    localStorage.setItem(signInCartKey, JSON.stringify({ items: selectedItems(), plan, promoCode: form.elements.promoCode?.value || '', savedAt: Date.now() }));
+    localStorage.setItem(signInCartKey, JSON.stringify({ items: selectedItems(), plan, promoCode: form.elements.promoCode?.value || '', nativeApp, savedAt: Date.now() }));
     location.assign(`/app/sign-on?returnTo=${encodeURIComponent(location.pathname)}`);
   }
-  function restoreSignInCart() {
+  function takeSignInCart() {
     let saved = null;
     try { saved = JSON.parse(localStorage.getItem(signInCartKey) || 'null'); } catch { /* Ignore a damaged entry. */ }
     localStorage.removeItem(signInCartKey);
-    if (!saved || frozen || nativeApp || !(Date.now() - saved.savedAt < 3600000) || !Array.isArray(saved.items) || !saved.items.length) return;
+    return saved && Date.now() - saved.savedAt < 3600000 && Array.isArray(saved.items) && saved.items.length ? saved : null;
+  }
+  function restoreSignInCart() {
+    const saved = signInCart;
+    // Opening the event from the app starts a fresh cart.
+    if (!saved || frozen || openedInApp) return;
     form.querySelectorAll('[data-ticket-quantity]').forEach(select => { select.value = '0'; });
     for (const item of saved.items) {
       const select = form.elements[item.offerId];
@@ -101,8 +114,8 @@ export function initCheckout() {
       const key = JSON.stringify([body, account?.uid || '']);
       if (key === state.key) { render(); return; }
       state.key = key; const seq = ++state.seq;
-      try { const quote = await api('plan/quote', body); if (seq === state.seq) { state.quote = quote; render(); } }
-      catch { if (seq === state.seq) { state.quote = null; state.key = ''; render(); } }
+      try { const quote = await api('plan/quote', body); if (seq === state.seq) { state.quote = quote; render(); submitLabel(); } }
+      catch { if (seq === state.seq) { state.quote = null; state.key = ''; render(); submitLabel(); } }
     }
     box?.querySelector('#plan-sign-in a')?.addEventListener('click', event => { event.preventDefault(); signInForPlan(); });
     box?.addEventListener('change', event => { if (event.target.matches('[name=payPlan],[name=useCredit]')) { if (event.target.name === 'useCredit') load(); render(); cartSummary(); } });
@@ -127,12 +140,16 @@ export function initCheckout() {
       },
     };
   }
+  function submitLabel() {
+    const paid = selectedItems().some(item => config.offers.find(o => o.id === item.offerId)?.unitAmount > 0);
+    form.querySelector('[type=submit]').textContent = checkingSaved ? 'Checking previous checkout…' : frozen ? freeRsvp(frozen) ? 'Resume RSVP request' : 'Resume reserved checkout' : !rsvp || paid ? payment.buttonLabel() : config.registrationMode === 'rsvp-approval' ? 'Request RSVP' : 'Confirm RSVP';
+  }
   function cartSummary() {
     const items = selectedItems(), paid = !!items.some(item => config.offers.find(o => o.id === item.offerId)?.unitAmount > 0);
     const total = items.reduce((n, item) => n + item.quantity * (config.offers.find(o => o.id === item.offerId)?.unitAmount || 0), 0);
     document.querySelector('#ticket-total').textContent = rsvp && !paid ? 'Free RSVP · One pass per named person' : `${money(total)} before any promotion${config.registrationMode === 'rsvp-approval' && paid ? ' · Approved RSVP required' : ''}`;
     form.querySelector('[data-payment-only]')?.toggleAttribute('hidden', rsvp && !paid);
-    form.querySelector('[type=submit]').textContent = checkingSaved ? 'Checking previous checkout…' : frozen ? freeRsvp(frozen) ? 'Resume RSVP request' : 'Resume reserved checkout' : !rsvp || paid ? payment.buttonLabel() : config.registrationMode === 'rsvp-approval' ? 'Request RSVP' : 'Confirm RSVP';
+    submitLabel();
     payment.refresh();
   }
   async function verifyContact(request, upgrade = false) {

@@ -129,7 +129,13 @@ class _SignOnPageState extends State<SignOnPage> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      const _OrbitLogo(),
+                      Image.asset(
+                        'assets/experience/pluto-logo-small.webp',
+                        width: 96,
+                        height: 96,
+                        fit: BoxFit.contain,
+                        excludeFromSemantics: true,
+                      ),
                       const SizedBox(height: 16),
                       Container(
                         width: double.infinity,
@@ -235,54 +241,4 @@ class _SignOnPageState extends State<SignOnPage> {
           const SizedBox(height: 12),
         ],
       );
-}
-
-/// Pluto's mark inside two quiet orbits, matching the app's other artwork.
-class _OrbitLogo extends StatelessWidget {
-  const _OrbitLogo();
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        width: 240,
-        height: 112,
-        child: CustomPaint(
-          painter: const _OrbitLogoPainter(),
-          child: Center(
-            child: Image.asset(
-              'assets/experience/pluto-logo-small.webp',
-              width: 92,
-              height: 92,
-              fit: BoxFit.contain,
-              excludeFromSemantics: true,
-            ),
-          ),
-        ),
-      );
-}
-
-class _OrbitLogoPainter extends CustomPainter {
-  const _OrbitLogoPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.save();
-    canvas.translate(size.width / 2, size.height / 2);
-    canvas.rotate(-.22);
-    final Paint paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..color = PlutoColors.lilac.withValues(alpha: .24);
-    canvas.drawOval(
-        Rect.fromCenter(center: Offset.zero, width: 168, height: 74), paint);
-    canvas.drawOval(
-        Rect.fromCenter(center: Offset.zero, width: 226, height: 104),
-        paint..color = PlutoColors.lilac.withValues(alpha: .13));
-    paint
-      ..style = PaintingStyle.fill
-      ..color = PlutoColors.orange;
-    canvas.drawCircle(const Offset(84, 0), 4, paint);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_OrbitLogoPainter oldDelegate) => false;
 }
