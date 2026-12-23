@@ -165,6 +165,8 @@ async function fullSignup(page, email) {
     active = await unknownContext.newPage();
     await active.goto(`${base}/app/sign-on`); await semantics(active);
     await active.getByRole('button', { name: 'Forgot password?', exact: true }).click();
+    // Both steps have an Email field; wait so this never types into the old one.
+    await active.getByRole('button', { name: 'Send reset link', exact: true }).waitFor();
     await fill(active, 'Email', `nobody-${randomUUID()}@preview.invalid`);
     await active.getByRole('button', { name: 'Send reset link', exact: true }).click();
     await feedback(active, /Check your email/).waitFor();
