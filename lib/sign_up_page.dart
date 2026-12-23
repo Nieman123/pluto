@@ -4,6 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import 'src/apple_auth.dart';
 import 'src/auth_keyboard.dart';
+import 'src/auth_messages.dart';
+import 'src/auth_notice.dart';
 import 'src/background/pluto_background.dart';
 import 'src/email_verification.dart';
 import 'src/google_auth.dart';
@@ -16,8 +18,12 @@ import 'src/ticket_account_flow.dart';
 import 'user_profile_repository.dart';
 
 class SignUpPage extends StatefulWidget {
-  const SignUpPage({Key? key, this.returnTo}) : super(key: key);
+  const SignUpPage({Key? key, this.returnTo, this.initialEmail = ''})
+      : super(key: key);
   final String? returnTo;
+
+  /// The email already typed on the sign-in page.
+  final String initialEmail;
 
   @override
   State<SignUpPage> createState() => _SignUpPageState();
@@ -43,12 +49,16 @@ class _SignUpPageState extends State<SignUpPage> {
   bool _hidePassword = true;
   bool _hideConfirmPassword = true;
   String _statusMessage = '';
+  bool _statusIsNeutral = false;
 
   @override
   void initState() {
     super.initState();
+    _emailController.text = widget.initialEmail;
     if (ticketAccountReturn(widget.returnTo) != null) {
-      _emailController.text = ticketAccessRead('pluto-account-email') ?? '';
+      if (widget.initialEmail.isEmpty) {
+        _emailController.text = ticketAccessRead('pluto-account-email') ?? '';
+      }
       _displayNameController.text =
           ticketAccessRead('pluto-account-name') ?? '';
     }
@@ -91,14 +101,14 @@ class _SignUpPageState extends State<SignUpPage> {
       labelStyle: const TextStyle(color: _mutedTextColor),
       hintStyle: const TextStyle(color: Colors.white38),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(16),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(16),
         borderSide: const BorderSide(color: Colors.white24),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(16),
         borderSide: const BorderSide(color: _accentColor, width: 1.4),
       ),
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
@@ -180,20 +190,8 @@ class _SignUpPageState extends State<SignUpPage> {
         return;
       }
       _finishAccount(notice: verificationNotice);
-    } on FirebaseAuthException catch (error) {
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _statusMessage = _authErrorMessage(error);
-      });
     } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _statusMessage = error.toString();
-      });
+      _showFailure(error);
     } finally {
       if (mounted) {
         setState(() {
@@ -238,20 +236,8 @@ class _SignUpPageState extends State<SignUpPage> {
         return;
       }
       _finishAccount();
-    } on FirebaseAuthException catch (error) {
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _statusMessage = _authErrorMessage(error);
-      });
     } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _statusMessage = error.toString();
-      });
+      _showFailure(error);
     } finally {
       if (mounted) {
         setState(() {
@@ -261,19 +247,32 @@ class _SignUpPageState extends State<SignUpPage> {
     }
   }
 
-  String _authErrorMessage(FirebaseAuthException error) {
-    switch (error.code) {
-      case 'email-already-in-use':
-        return 'This email already has an account. Sign in instead.';
-      case 'invalid-email':
-        return 'Enter a valid email address.';
-      case 'popup-closed-by-user':
-        return 'Sign-up was closed before it finished.';
-      case 'weak-password':
-        return error.message ?? 'Use a stronger password.';
-      default:
-        return error.message ?? 'Account creation failed: ${error.code}';
+  void _showFailure(Object error) {
+    if (!mounted) return;
+    setState(() {
+      _statusIsNeutral = isCancelledSignIn(error);
+      _statusMessage = _signUpErrorMessage(error);
+    });
+  }
+
+  String _signUpErrorMessage(Object error) {
+    const String fallback = 'Sign-up didn’t finish. Please try again.';
+    if (error is! FirebaseAuthException) return fallback;
+    if (isCancelledSignIn(error)) {
+      return 'Sign-up was closed before it finished.';
     }
+    return switch (error.code) {
+      'email-already-in-use' =>
+        'This email already has an account. Sign in instead.',
+      // Our own checks above, already in plain words.
+      'missing-display-name' ||
+      'missing-credentials' ||
+      'password-mismatch' ||
+      'missing-user' =>
+        error.message ?? fallback,
+      'weak-password' => 'Use at least 6 characters for your password.',
+      _ => authErrorMessage(error, fallback: fallback),
+    };
   }
 
   @override
@@ -588,25 +587,10 @@ class _SignUpPageState extends State<SignUpPage> {
                 ? const SizedBox(height: 18)
                 : Padding(
                     padding: const EdgeInsets.only(top: 12, bottom: 6),
-                    child: Container(
+                    child: AuthNotice(
                       key: ValueKey<String>(_statusMessage),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF3A1720),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFFB85B71)),
-                      ),
-                      child: Text(
-                        _statusMessage,
-                        style: const TextStyle(
-                          color: Color(0xFFFFD6DF),
-                          fontWeight: FontWeight.w700,
-                          height: 1.35,
-                        ),
-                      ),
+                      message: _statusMessage,
+                      isError: !_statusIsNeutral,
                     ),
                   ),
           ),

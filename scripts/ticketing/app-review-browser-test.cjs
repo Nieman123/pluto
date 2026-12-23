@@ -3,6 +3,7 @@ const { randomUUID } = require('node:crypto');
 const { createRequire } = require('node:module');
 const { resolve } = require('node:path');
 const { chromium } = require('playwright');
+const fillSignIn = require('../ci/app-sign-in.cjs');
 const fill = require('../ci/flutter-input.cjs');
 const { revealText, walletTop } = require('./flutter-wallet-scroll.cjs');
 const backend = createRequire(resolve(__dirname, '../../functions/package.json'));
@@ -22,8 +23,7 @@ async function semantics() { await page.locator('flt-semantics-placeholder').eva
     const context = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
     page = await context.newPage();
     stage = 'sign-in'; await page.goto('http://127.0.0.1:4173/app/sign-on'); await semantics();
-    await page.getByRole('textbox', { name: /Email/ }).fill(email); await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.getByLabel(/Enter your password/).fill(password); await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+    await fillSignIn(page, email, password); await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await page.waitForURL('http://127.0.0.1:4173/app/');
     await semantics();
     await page.getByText('Demo account • sample data only').or(page.getByLabel('Demo account • sample data only')).filter({ visible: true }).first().waitFor();

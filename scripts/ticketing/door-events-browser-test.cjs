@@ -3,6 +3,7 @@ const { randomUUID } = require('node:crypto');
 const { resolve } = require('node:path');
 const { createRequire } = require('node:module');
 const { chromium } = require('playwright');
+const fillSignIn = require('../ci/app-sign-in.cjs');
 const { default: AxeBuilder } = require('@axe-core/playwright');
 const backend = createRequire(resolve(__dirname, '../../functions/package.json'));
 if (process.env.GCLOUD_PROJECT !== 'demo-pluto-ticketing' || process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:8185') throw Error('Isolated demo emulator required.');
@@ -86,10 +87,8 @@ async function surface(page, name) {
     await appContext.route('**/tickets/api/public/event-feed', route => route.fulfill({ json: { events: [appCard] } }));
     const app = await appContext.newPage(); active = app; await app.goto(`${base}/app/sign-on`);
     await app.locator('flt-semantics-placeholder').evaluate(e => e.click(), { timeout: 15000 }).catch(() => {});
-    await app.getByRole('textbox', { name: /Email/ }).fill('staff@ticketing-preview.invalid');
-    await app.getByRole('button', { name: 'Continue', exact: true }).click();
-    await app.getByLabel(/Enter your password/).fill('Local-ticketing-preview-2026!');
-    await app.getByRole('button', { name: 'Sign In', exact: true }).click(); await app.waitForURL(`${base}/app/`);
+    await fillSignIn(app, 'staff@ticketing-preview.invalid', 'Local-ticketing-preview-2026!');
+    await app.getByRole('button', { name: 'Sign in', exact: true }).click(); await app.waitForURL(`${base}/app/`);
     // Flutter exposes the pressable event card as one combined semantic label.
     await app.getByLabel(/\$7\.50 at the door · No online sales/).first().waitFor();
     await app.getByRole('button', { name: 'View event', exact: true }).waitFor();

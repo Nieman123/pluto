@@ -68,6 +68,10 @@ void main() {
               origin: origin),
           Uri.parse('/tickets?order=$order'));
       expect(
+          nativeAppRoute(Uri.parse('${entry.value}://tickets?plan=$order'),
+              origin: origin),
+          Uri.parse('/tickets?plan=$order'));
+      expect(
           nativeAppRoute(Uri.parse('${entry.value}://tickets'), origin: origin),
           Uri.parse('/tickets'));
     });
@@ -84,6 +88,8 @@ void main() {
         '${entry.value}://tickets?order=invalid',
         '${entry.value}://tickets?order=%FF',
         '${entry.value}://tickets?order=$order&order=$order',
+        '${entry.value}://tickets?plan=invalid',
+        '${entry.value}://tickets?plan=$order&order=$order',
         '${entry.value}://tickets?order=$order&accessKey=secret',
         '${entry.value}://tickets?returnTo=https://evil.example',
         '${entry.value}://tickets?order=$order#recovery=secret',

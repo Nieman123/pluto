@@ -3,6 +3,7 @@ const { randomUUID, randomBytes } = require('node:crypto');
 const { resolve } = require('node:path');
 const { createRequire } = require('node:module');
 const { chromium } = require('playwright');
+const fillSignIn = require('../ci/app-sign-in.cjs');
 const { revealText, walletTop } = require('./flutter-wallet-scroll.cjs');
 const { default: AxeBuilder } = require('@axe-core/playwright');
 const fillFlutterInput = require('../ci/flutter-input.cjs');
@@ -62,11 +63,9 @@ async function surface(page, name) {
     const signInPages = [signIn, concurrentSignIn];
     for (const app of signInPages) {
       await app.goto(`${base}/app/sign-on`); await semantics(app);
-      await app.getByRole('textbox', { name: /Email/ }).fill('staff@ticketing-preview.invalid');
-      await app.getByRole('button', { name: 'Continue', exact: true }).click();
-      await app.getByLabel(/Enter your password/).fill('Local-ticketing-preview-2026!');
+      await fillSignIn(app, 'staff@ticketing-preview.invalid', 'Local-ticketing-preview-2026!');
     }
-    await Promise.all(signInPages.map(app => app.getByRole('button', { name: 'Sign In', exact: true }).click()));
+    await Promise.all(signInPages.map(app => app.getByRole('button', { name: 'Sign in', exact: true }).click()));
     for (const app of signInPages) {
       await app.waitForURL(`${base}/app/`);
       await app.getByRole('button', { name: 'Browse Rewards', exact: true }).waitFor();

@@ -11,8 +11,8 @@ Uri? nativeAppRoute(Uri link, {required Uri origin}) {
     'pluto-staging-92eb7.web.app' => 'events.pluto.app.staging',
     _ => null,
   };
-  // The browser handoff contains only a public order ID. Ticket access still
-  // requires the signed-in account; never accept capabilities on this scheme.
+  // The browser handoff contains only a public order or payment plan ID. Access
+  // still requires the signed-in account; never accept capabilities on this scheme.
   if (checkoutScheme != null && link.scheme == checkoutScheme) {
     if (link.host != 'tickets' ||
         link.path.isNotEmpty ||
@@ -20,7 +20,7 @@ Uri? nativeAppRoute(Uri link, {required Uri origin}) {
         link.userInfo.isNotEmpty ||
         link.hasFragment ||
         (link.hasQuery &&
-            !RegExp(r'^order=[a-f0-9]{64}$').hasMatch(link.query))) return null;
+            !RegExp(r'^(order|plan)=[a-f0-9]{64}$').hasMatch(link.query))) return null;
     return Uri(path: '/tickets', query: link.hasQuery ? link.query : null);
   }
   const routes = <String, String>{
