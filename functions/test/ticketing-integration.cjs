@@ -6,6 +6,7 @@ if (!process.env.FIRESTORE_EMULATOR_HOST?.startsWith('127.0.0.1:') || !process.e
 initializeApp({ projectId: process.env.GCLOUD_PROJECT });
 const { Operations } = require('../lib/ticketing/operations');
 const { fixture } = require('./ticketing-fixture.cjs');
+const { setNow } = require('./fake-clock.cjs');
 const { PDFDocument, PDFName } = require('pdf-lib');
 const { orderPdf } = require('../lib/ticketing/pdf');
 const sessions = new Map(), idempotency = new Map(), refunds = new Map();
@@ -172,7 +173,7 @@ async function main() {
   await assert.rejects(() => service.scannerLogin(expiringPin.pin, `pin-test-${randomUUID()}`), /invalid, expired or revoked/);
   await assert.rejects(() => service.createScannerPin(pinEvent, 'Too long', Date.now() + 10 * 86400000, staff), /future expiry/);
   const throttleIp = `pin-throttle-${randomUUID()}`;
-  const realNow = Date.now, throttleAt = realNow(); Date.now = () => throttleAt;
+  const realNow = Date.now, throttleAt = realNow(); setNow(() => throttleAt);
   try {
     await db.collection('ticketingRateLimits').doc(hash(`60000:${Math.floor(throttleAt / 60000)}:scanner-login-ip:${throttleIp}:0`)).set({ count: 40 });
     await assert.rejects(() => service.scannerLogin(scannerPin.pin, throttleIp), e => e.status === 429);

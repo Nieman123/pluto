@@ -4,6 +4,7 @@ const { harness } = require('./ticketing-harness.cjs');
 const { Rewards } = require('../lib/rewards');
 const { validateDraft } = require('../lib/ticketing/domain');
 const { fixture } = require('./ticketing-fixture.cjs');
+const { setNow } = require('./fake-clock.cjs');
 
 function setup() {
   const h = harness(), profiles = new Set(), qrIds = new Set();
@@ -95,7 +96,7 @@ test('PIN scans credit the current transferred holder, never the original purcha
     await h.service.transfer(order.orderId, order.raw.accessKey, buyer, ticket.id, recipient.email);
     const job = (await h.db.collection('ticketingEmailJobs').where('orderId', '==', order.orderId).get()).docs.find(d => d.data().type === 'transfer').data();
     const held = await h.service.acceptTransfer(job.token, recipient);
-    Date.now = () => now + 1860000;
+    setNow(() => now + 1860000);
     const pin = await h.service.createScannerPin(eid, 'Door', now + 86400000, h.staff), login = await h.service.scannerLogin(pin.pin, h.prefix);
     await h.service.scan(eid, held.qr, randomUUID(), { scannerToken: login.token });
     assert.equal((await h.profile(recipient).get()).data().pointsBalance, 50);
@@ -110,7 +111,7 @@ test('verified offline admission and manager confirmation each award only once',
     const manifest = await h.service.manifest(eid, h.staff);
     const details = ticket => ({ leaseToken: manifest.leaseToken, itemProof: manifest.tickets.find(t => t.id === ticket.id).itemProof, deviceTime: originalNow() });
     await h.service.scan(eid, order.tickets[0].qr, randomUUID(), h.staff, true, details(order.tickets[0]));
-    const evidence = details(order.tickets[1]), scanId = randomUUID(); Date.now = () => originalNow() + 73 * 3600000;
+    const evidence = details(order.tickets[1]), scanId = randomUUID(); setNow(() => originalNow() + 73 * 3600000);
     assert.equal((await h.service.scan(eid, order.tickets[1].qr, scanId, h.staff, true, evidence)).result, 'offline-replay-expired');
     assert.equal((await h.profile(user).get()).data().pointsBalance, 40);
     await h.service.resolveOfflineScan(eid, scanId, 'confirm', 'Door record verified', h.staff);
@@ -166,7 +167,7 @@ test('a transferred guest can claim earned points later using their holder link'
     const order = await h.purchase(eid, buyer);
     await h.service.transfer(order.orderId, order.raw.accessKey, buyer, order.tickets[0].id, recipient.email);
     const job = (await h.db.collection('ticketingEmailJobs').where('orderId', '==', order.orderId).get()).docs.find(d => d.data().type === 'transfer').data();
-    const held = await h.service.acceptTransfer(job.token, null); Date.now = () => now + 1860000;
+    const held = await h.service.acceptTransfer(job.token, null); setNow(() => now + 1860000);
     await h.service.scan(eid, held.qr, randomUUID(), h.staff);
     assert.equal((await h.profile(recipient).get()).exists, false);
     await h.service.holder(job.token, { ...recipient, email_verified: false });

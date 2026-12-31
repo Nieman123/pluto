@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { generateKeyPairSync, randomBytes, randomUUID } = require('node:crypto');
 const { harness } = require('./ticketing-harness.cjs');
+const { setNow } = require('./fake-clock.cjs');
 const { keyPair } = require('../lib/ticketing/signing');
 const { readTicket, signTicket } = require('../lib/ticketing/config');
 const { Operations } = require('../lib/ticketing/operations');
@@ -55,7 +56,7 @@ test('emergency revocation blocks old credentials, offline proofs and previously
     await h.service.addGuests(eid, ['Rotation guest'], '', h.newKey(), h.staff);
     const ticket = (await h.service.view(result.orderId, raw.accessKey, null)).tickets[0], manifest = await h.service.manifest(eid, h.staff);
     const detail = { leaseToken: manifest.leaseToken, itemProof: manifest.tickets.find(t => t.id === ticket.id).itemProof, deviceTime: realNow() }, scanId = randomUUID();
-    Date.now = () => realNow() + 73 * 3600000;
+    setNow(() => realNow() + 73 * 3600000);
     assert.equal((await h.service.scan(eid, ticket.qr, scanId, h.staff, true, detail)).result, 'offline-replay-expired');
     const guest = manifest.guests[0], guestScanId = randomUUID();
     assert.equal((await h.service.arriveGuest(eid, guest.id, guestScanId, h.staff, true, { leaseToken: manifest.leaseToken, itemProof: guest.itemProof, guestVersion: guest.version, deviceTime: detail.deviceTime })).result, 'offline-replay-expired');
@@ -87,7 +88,7 @@ test('a transferred ticket refreshes under the active key while both prior QR ge
     const job = (await h.db.collection('ticketingEmailJobs').where('orderId', '==', result.orderId).get()).docs.find(d => d.data().type === 'transfer').data();
     const recipient = await rotated.acceptTransfer(job.token, null);
     assert.equal(recipient.id, original.id); assert.equal(recipient.version, readTicket(original.qr, h.signingKey).version + 1); assert.match(recipient.qr, /^PLUTO2\./);
-    Date.now = () => now + 1860000;
+    setNow(() => now + 1860000);
     for (const qr of [original.qr, refreshed.qr]) assert.equal((await rotated.scan(eid, qr, randomUUID(), h.staff)).result, 'invalid');
     assert.equal((await rotated.scan(eid, recipient.qr, randomUUID(), h.staff)).result, 'accepted');
   } finally { Date.now = realNow; await h.cleanup(); }
