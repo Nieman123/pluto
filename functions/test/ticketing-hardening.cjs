@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { hash } = require('../lib/ticketing/domain');
 const { harness } = require('./ticketing-harness.cjs');
+const { setNow } = require('./fake-clock.cjs');
 const express = require('express');
 const { ticketingRouter } = require('../lib/ticketing/routes');
 const { configureTrustedProxy } = require('../lib/ticketing/client-identity');
@@ -83,7 +84,7 @@ test('receipt recovery skips newer unpaid orders and resend preserves an existin
     assert.equal((await jobs.where('orderId', '==', orderId).where('type', '==', 'recovery').get()).size, 1);
     const now = Date.now;
     const minute = Math.floor(now() / 60000);
-    Date.now = () => minute * 60000 + 15000;
+    setNow(() => minute * 60000 + 15000);
     try {
       await h.service.resend(orderId, raw.accessKey, null);
       const job = jobs.doc(`resend_${orderId}_${minute}`);
@@ -193,7 +194,7 @@ test('A3: 75 purchasers on one network remain independent while contact/client a
 test('hourly rate limits reset at the boundary while each bucket retains its Timestamp TTL', async t => {
   const h = harness(), windowMs = 3600000, bucket = Math.floor(Date.now() / windowMs);
   let now = (bucket + 1) * windowMs - 1;
-  t.mock.method(Date, 'now', () => now);
+  const realNow = Date.now; setNow(() => now);
   const identity = h.newKey(), lane = `boundary:${h.prefix}`;
   const counter = hour => h.db.collection('ticketingRateLimits').doc(hash(`${windowMs}:${hour}:${lane}:${identity}:0`));
   try {
@@ -208,7 +209,7 @@ test('hourly rate limits reset at the boundary while each bucket retains its Tim
       assert.equal(value.expiresAt.toMillis(), (hour + 2) * windowMs);
       assert.ok(value.expiresAt.toMillis() > now);
     }
-  } finally { await Promise.all([counter(bucket).delete(), counter(bucket + 1).delete()]); await h.cleanup(); }
+  } finally { Date.now = realNow; await Promise.all([counter(bucket).delete(), counter(bucket + 1).delete()]); await h.cleanup(); }
 });
 
 test('A2: inactive provider taxes fail before reservation and the same attempt works after repair', async () => {

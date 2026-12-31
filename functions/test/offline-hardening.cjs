@@ -4,6 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { hash } = require('../lib/ticketing/domain');
 const { readTicket } = require('../lib/ticketing/config');
 const { harness } = require('./ticketing-harness.cjs');
+const { setNow } = require('./fake-clock.cjs');
 const evidence = (manifest, ticketId, at = Date.now()) => ({ leaseToken: manifest.leaseToken, itemProof: manifest.tickets.find(t => t.id === ticketId).itemProof, deviceTime: at });
 
 test('A5: offline ticket and guest admissions use bounded original time after windows close', async () => {
@@ -15,7 +16,7 @@ test('A5: offline ticket and guest admissions use bounded original time after wi
     await h.service.addGuests(eid, ['Offline Guest'], '', h.newKey(), h.staff);
     const manifest = await h.service.manifest(eid, h.staff), guest = manifest.guests[0], recordedAt = realNow();
     const detail = evidence(manifest, tickets[0].id, recordedAt), guestDetail = { leaseToken: manifest.leaseToken, itemProof: guest.itemProof, guestVersion: guest.version, deviceTime: recordedAt };
-    Date.now = () => now + 7 * 3600000;
+    setNow(() => now + 7 * 3600000);
     assert.equal((await h.service.scan(eid, tickets[1].qr, randomUUID(), h.staff)).result, 'outside-window');
     const sid = randomUUID(), scanned = await h.service.scan(eid, tickets[0].qr, sid, h.staff, true, detail);
     assert.equal(scanned.result, 'accepted'); assert.equal(scanned.at, recordedAt); assert.equal(scanned.syncedAt, Date.now());
@@ -50,7 +51,7 @@ test('A5: lease expiry permits earlier recorded scans; expired sessions require 
     const pin = await h.service.createScannerPin(eid, 'Door', now + 2 * 86400000, h.staff), login = await h.service.scannerLogin(pin.pin, h.prefix), proof = { scannerToken: login.token }, manifest = await h.service.manifest(eid, proof);
     const details = tickets.map(t => evidence(manifest, t.id));
     await h.db.collection('ticketingScannerSessions').doc(hash(login.token)).update({ expiresAt: now - 1 });
-    Date.now = () => now + 5 * 3600000;
+    setNow(() => now + 5 * 3600000);
     await assert.rejects(() => h.service.scan(eid, tickets[0].qr, randomUUID(), proof, true, details[0]), /expired/);
     const renewed = await h.service.scannerLogin(pin.pin, `${h.prefix}_renew`), renewedProof = { scannerToken: renewed.token };
     assert.equal((await h.service.scan(eid, tickets[0].qr, randomUUID(), renewedProof, true, details[0])).result, 'accepted');
@@ -65,7 +66,7 @@ test('A5: manager review repairs late replay ledgers exactly once and requires m
   try {
     const now = realNow(), eid = await h.event(), raw = h.request(eid), result = await h.service.checkout(raw, null); await h.pay(result.orderId);
     const ticket = (await h.service.view(result.orderId, raw.accessKey, null)).tickets[0], manifest = await h.service.manifest(eid, h.staff), detail = evidence(manifest, ticket.id), scanId = randomUUID();
-    Date.now = () => now + 73 * 3600000;
+    setNow(() => now + 73 * 3600000);
     assert.equal((await h.service.scan(eid, ticket.qr, scanId, h.staff, true, detail)).result, 'offline-replay-expired');
     await assert.rejects(() => h.service.resolveOfflineScan(eid, scanId, 'confirm', 'Verified wristband', 'ordinary-user'), /access/);
     const resolved = await h.service.resolveOfflineScan(eid, scanId, 'confirm', 'Verified admission was recorded before close', h.staff); assert.equal(resolved.result, 'accepted');
@@ -88,7 +89,7 @@ for (const mutation of ['refund', 'transfer', 'cancel']) test(`A5: ${mutation} i
     else {
       await h.service.transfer(result.orderId, raw.accessKey, null, ticket.id, 'recipient@example.test');
       const job = (await h.db.collection('ticketingEmailJobs').where('orderId', '==', result.orderId).get()).docs.find(d => d.data().type === 'transfer').data();
-      await h.service.acceptTransfer(job.token, null); Date.now = () => now + 1900000;
+      await h.service.acceptTransfer(job.token, null); setNow(() => now + 1900000);
     }
     const scanId = randomUUID(); assert.equal((await h.service.scan(eid, ticket.qr, scanId, h.staff, true, detail)).result, 'invalid');
     await assert.rejects(() => h.service.resolveOfflineScan(eid, scanId, 'confirm', 'Review stale credential', h.staff), /cannot authorize|cannot be safely/);
